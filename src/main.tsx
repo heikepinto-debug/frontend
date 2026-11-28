@@ -373,7 +373,7 @@ function Shell() {
     { title: 'Dia-a-dia', items: [
       nav('home', 'Hoje', 'ti-home'),
       canDo('reception:read') && nav('list', 'Carros', 'ti-car', summary?.inShop),
-      authCount > 0 && nav('authorizations', 'Autorizações', 'ti-clipboard-check', authCount, true),
+      authCount > 0 && canDo('os:manage') && nav('authorizations', 'Autorizações', 'ti-clipboard-check', authCount, true),
       qcCount > 0 && canDo('qc:approve') && nav('qcqueue', 'Controlo de qualidade', 'ti-shield-check', qcCount, true),
       canDo('reception:create') && nav('bookings', 'Marcações', 'ti-calendar-event', bookingCount || undefined, bookingCount > 0),
       nav('tasks', 'Tarefas', 'ti-checklist'),
@@ -602,7 +602,7 @@ const SYSTEM_CHECKS = [
   'Ar condicionado', 'Aquecimento', 'Piscas', 'Médios / Máximos', 'Luzes de travão',
   'Buzina', 'Vidros eléctricos', 'Som / Rádio', 'Limpa-vidros', 'Fechos / Alarme',
 ]
-const CHECKLIST = ['Livrete / documentos','Chaves entregues','Triângulo + colete',
+const CHECKLIST = ['Chaves entregues','Triângulo + colete',
   'Pneu suplente + macaco','Rádio com código','Tapetes originais','Resguardo do motor (plástico)']
 
 // Zonas de dano por categoria (mapa de cima + zonas que não se veem de cima)
@@ -747,6 +747,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const [batteryRef, setBatteryRef] = useState('')                           // referência da bateria
   const [systemsCheck, setSystemsCheck] = useState<Record<string, string>>({})  // sistema → ok/fail/untested
   const [wantsOldParts, setWantsOldParts] = useState<boolean | null>(null)   // quer as peças antigas
+  const [docsStatus, setDocsStatus] = useState<'kept' | 'client' | 'none' | null>(null)   // documentos do carro
   const [showDiagNotice, setShowDiagNotice] = useState(false)                // pop-up do dever de diagnóstico
   const [remapAccepted, setRemapAccepted] = useState(false)                  // cliente aceitou o aviso de remap/dyno
   const [signerIsOwner, setSignerIsOwner] = useState(true)                   // quem assina é o dono?
@@ -817,6 +818,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       setBatteryRef(d.battery_reference || '')
       setSystemsCheck(typeof d.systems_check === 'string' ? JSON.parse(d.systems_check) : (d.systems_check || {}))
       if (d.wants_old_parts != null) setWantsOldParts(d.wants_old_parts)
+      if (d.docs_status) setDocsStatus(d.docs_status)
       const dz = typeof d.damage_zones === 'string' ? JSON.parse(d.damage_zones) : (d.damage_zones || [])
       setDamages(dz.map((x: any) => ({ ...x, photo: null })))
       const ints = typeof d.intentions === 'string' ? JSON.parse(d.intentions) : (d.intentions || [])
@@ -864,7 +866,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       declaredValuables: valuables || undefined,
       checklist, damageZones: damages.map(d => ({ id: d.id, area: d.area, note: d.note })),
       batteryReference: batteryRef || undefined, systemsCheck,
-      wantsOldParts: wantsOldParts ?? undefined,
+      wantsOldParts: wantsOldParts ?? undefined, docsStatus: docsStatus ?? undefined,
       isNonRunner,
       clientPresence: presence || undefined,
       entryType: quick ? 'quick' : 'full',
@@ -1039,7 +1041,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       case 0: return !!existingCust || (newCust && custName.trim().length >= 2 && V.phone(custPhone) && V.email(custEmail))
       case 1: return !!existingVeh || (V.plate(plate) && V.year(vyear))  // ano opcional (V.year aceita vazio)
       case 2: return chosenServices.length >= 1 && !!presence && entryMode !== null && (quick ? V.km(km) : intentions.length >= 1)
-      case 3: return valuables.trim().length > 0 && (entryPending ? pendingReason.trim().length >= 3 : V.km(km)) && wantsOldParts !== null
+      case 3: return valuables.trim().length > 0 && (entryPending ? pendingReason.trim().length >= 3 : V.km(km)) && wantsOldParts !== null && docsStatus !== null
       case 4: return true                       // danos são opcionais
       case 5: {
         // Com a entrada pendente, dispensam-se só as 3 do painel (exigem ignição).
@@ -1081,7 +1083,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       checklist,
       damageZones: damages.map(d => ({ id: d.id, area: d.area, note: d.note })),
       batteryReference: batteryRef || undefined, systemsCheck,
-      wantsOldParts: wantsOldParts ?? undefined,
+      wantsOldParts: wantsOldParts ?? undefined, docsStatus: docsStatus ?? undefined,
       isNonRunner,
       clientPresence: presence || undefined,
       entryType: quick ? 'quick' : 'full',
@@ -1565,6 +1567,15 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
               {pendingReason.trim().length > 0 && pendingReason.trim().length < 3 && <div className="field-warn">Escreve o motivo.</div>}
             </div>
           )}
+          <label className="fl" style={{ marginTop: 18 }}>Documentos do carro <span className="req">*</span></label>
+          <p className="hint" style={{ marginTop: 0, marginBottom: 10 }}>Onde ficam o livrete e os outros documentos? Fica escrito na ficha que o cliente assina.</p>
+          <div className="seg seg-docs" role="group" aria-label="Documentos do carro">
+            <button className={docsStatus === 'kept' ? 'on' : ''} aria-pressed={docsStatus === 'kept'} onClick={() => setDocsStatus('kept')}>Ficam connosco</button>
+            <button className={docsStatus === 'client' ? 'on' : ''} aria-pressed={docsStatus === 'client'} onClick={() => setDocsStatus('client')}>O cliente levou</button>
+            <button className={docsStatus === 'none' ? 'on' : ''} aria-pressed={docsStatus === 'none'} onClick={() => setDocsStatus('none')}>Não tem</button>
+          </div>
+          {docsStatus === 'kept' && <div className="lanc-nature">Na entrega, a app vai exigir a confirmação de que foram devolvidos.</div>}
+
           <label className="fl" style={{ marginTop: 18 }}>Itens entregues</label>
           <div className="chk-grid">
             {CHECKLIST.map(c => (
@@ -1760,6 +1771,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
             <div className="review-row"><span>Combustível</span><strong>{Math.round(fuel / 8 * 100)}%</strong></div>
             <div className="review-row"><span>Objectos declarados</span><strong>{valuables}</strong></div>
             {batteryRef && <div className="review-row"><span>Bateria</span><strong>{batteryRef}</strong></div>}
+            {docsStatus && <div className="review-row"><span>Documentos do carro</span><strong>{docsStatus === 'kept' ? 'Ficam na oficina' : docsStatus === 'client' ? 'O cliente levou' : 'O carro não tem'}</strong></div>}
             {wantsOldParts != null && <div className="review-row"><span>Peças antigas</span><strong>{wantsOldParts ? 'Quero ficar com elas' : 'Não quero'}</strong></div>}
           </div>
 
@@ -2193,7 +2205,7 @@ function ReceptionList({ onBack, onResume, onOpen, isOwner, onOpenOS, onSign, on
             ? { txt: 'Falta o diagnóstico electrónico (scan)', btn: 'Fazer scan', run: abrirOS, alerta: true }
             : { txt: 'Falta fazer o diagnóstico', btn: r.os_opened_at ? 'Abrir' : 'Iniciar', run: abrirOS }
           else if (r.status === 'awaiting_quote') passo = podePreco
-            ? { txt: 'Falta dar preço ao orçamento', btn: 'Dar preço', run: abrirOS, alerta: true }
+            ? { txt: 'Falta preparar o orçamento', btn: 'Orçamento', run: abrirOS, alerta: true }
             : { txt: 'À espera do preço', btn: 'Abrir', run: abrirOS }
           else if (r.status === 'quote_sent') passo = { txt: 'À espera da resposta do cliente', btn: 'Abrir', run: abrirOS }
           else if (fase === 'working') passo = { txt: r.status === 'approved' ? 'Aprovado · por começar' : 'Trabalho a decorrer', btn: 'Abrir', run: abrirOS }
@@ -2454,6 +2466,7 @@ function ReceptionDetail({ joId, onBack, onResume, isOwner, onOpenOther, onOpenO
         <div className="det-section-title">Estado e itens declarados</div>
         <Row label="Itens presentes" value={items.length ? items.join(', ') : 'Nenhum'} />
         <Row label="Objectos declarados" value={jo.declared_valuables} />
+        {jo.docs_status && <Row label="Documentos do carro" value={jo.docs_status === 'kept' ? 'Ficaram na oficina — a devolver na entrega' : jo.docs_status === 'client' ? 'O cliente levou' : 'O carro não tem'} />}
         {jo.wants_old_parts != null && (
           <Row label="Quer as peças antigas?" value={jo.wants_old_parts ? 'Sim — guardar e devolver' : 'Não'} />
         )}
@@ -4802,7 +4815,7 @@ function PaymentPanel({ joId, say, isOwner, onChanged }: { joId: string; say: (k
 }
 
 // ── Acrescentar um serviço a fazer (avulso, não vindo de problema) ─
-function AddService({ joId, serviceTypes, onAdded, say }: { joId: string; serviceTypes: any[]; onAdded: () => void; say: (k: 'err' | 'ok', t: string) => void }) {
+function AddService({ joId, serviceTypes, onAdded, say, causeId, rotulo }: { joId: string; serviceTypes: any[]; onAdded: () => void; say: (k: 'err' | 'ok', t: string) => void; causeId?: string; rotulo?: string }) {
   const [open, setOpen] = useState(false)
   const [nome, setNome] = useState('')
   const [typeId, setTypeId] = useState('')
@@ -4812,13 +4825,13 @@ function AddService({ joId, serviceTypes, onAdded, say }: { joId: string; servic
     if (!nome.trim()) return
     setBusy(true)
     try {
-      await api(`/api/v1/os/${joId}/services`, { method: 'POST', body: JSON.stringify({ typeName: nome.trim(), serviceTypeId: typeId || null }) })
+      await api(`/api/v1/os/${joId}/services`, { method: 'POST', body: JSON.stringify({ typeName: nome.trim(), serviceTypeId: typeId || null, causeId: causeId || null }) })
       setNome(''); setTypeId(''); setOpen(false); onAdded()
     } catch (e: any) { say('err', e?.message || 'Não guardou.') }
     finally { setBusy(false) }
   }
 
-  if (!open) return <button className="accomp-add" onClick={() => setOpen(true)}><i className="ti ti-plus" aria-hidden="true"></i> Acrescentar serviço</button>
+  if (!open) return <button className="accomp-add" onClick={() => setOpen(true)}><i className="ti ti-plus" aria-hidden="true"></i> {rotulo || 'Acrescentar serviço'}</button>
   return (
     <div className="svc-cost-form" style={{ marginTop: 8 }}>
       {serviceTypes.length > 0 && (
@@ -6429,13 +6442,17 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
   const faseIdx = faltaQC ? 4 : Math.max(0, FASES6.findIndex(x => x.st.includes(jo.status)))
   const entregue = jo.status === 'delivered'
   const naEntrega = ['ready', 'quality_check', 'delivered'].includes(jo.status)
-  const abaInicial = faseIdx <= 1 ? 'diag' : naEntrega ? 'entrega' : 'trabalho'
+  const temOrc = podePreco || podeGerirOS
+  const abaInicial = faseIdx <= 1 ? 'diag' : naEntrega ? 'entrega' : (faseIdx === 2 && temOrc) ? 'orc' : 'trabalho'
   const aba = tab || abaInicial
-  const porDecidir = problems.filter((p: any) => p.status !== 'converted' && p.status !== 'dismissed').length
+  const ligadas = new Set<string>((data?.causes || []).flatMap((c: any) => c.problemIds || []))
+  const semCausaN = problems.filter((p: any) => p.status !== 'converted' && p.status !== 'dismissed' && !p.no_cause_reason && !ligadas.has(p.id)).length
+  const porDecidir = isDiag ? semCausaN : 0
   const temContas = podePreco || podeLancar
   const ABAS: [string, string, string?][] = [
     ['diag', 'Diagnóstico', porDecidir > 0 ? String(porDecidir) : undefined],
     ['trabalho', 'Trabalho', svcs.length > 0 ? `${svcDone}/${svcs.length}` : undefined],
+    ...(temOrc ? [['orc', 'Orçamento'] as [string, string]] : []),
     ['entrega', 'Entrega'],
     ...(temContas ? [['contas', 'Contas'] as [string, string]] : []),
   ]
@@ -6463,18 +6480,19 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
   let passo: { txt: string; btn?: string; run?: () => void; fraco?: boolean } | null = null
   const faltaScan = (data?.scanRequired ?? true) && jo.scan_status === 'pending'
   if (isDiag && faltaScan) passo = { txt: 'Falta o diagnóstico electrónico (scan): junta o relatório da máquina.', btn: aba === 'diag' ? undefined : 'Ir ao diagnóstico', run: () => setTab('diag') }
+  else if (isDiag && problems.length > 0 && semCausaN > 0) passo = { txt: semCausaN === 1 ? 'Há 1 queixa ainda sem causa.' : `Há ${semCausaN} queixas ainda sem causa.`, btn: aba === 'diag' ? undefined : 'Ir ao diagnóstico', run: () => setTab('diag') }
   else if (isDiag) passo = problems.length === 0
-    ? { txt: 'Regista os problemas encontrados no carro.', btn: aba === 'diag' ? undefined : 'Ir ao diagnóstico', run: () => setTab('diag') }
-    : { txt: `${problems.length} ${problems.length === 1 ? 'problema registado' : 'problemas registados'}. Quando estiver completo, submete.`, btn: authOn ? 'Submeter diagnóstico' : 'Concluir diagnóstico', run: submitDiagnosis }
+    ? { txt: 'Regista as queixas e o que se observou no carro.', btn: aba === 'diag' ? undefined : 'Ir ao diagnóstico', run: () => setTab('diag') }
+    : { txt: 'Todas as queixas têm causa. Quando estiver completo, submete.', btn: authOn ? 'Submeter diagnóstico' : 'Concluir diagnóstico', run: submitDiagnosis }
   else if (isReview) passo = iSubmitted
     ? { txt: 'Submetido. À espera de autorização.', btn: 'Retirar submissão', run: withdrawDiagnosis, fraco: true }
     : podeGerirOS
       ? { txt: `Diagnóstico de ${jo.diag_submitted_by_name || 'um colega'} à espera da tua autorização.`, btn: aba === 'diag' ? undefined : 'Rever e autorizar', run: () => setTab('diag') }
       : { txt: 'Diagnóstico à espera de autorização da gestão.' }
   else if (jo.status === 'awaiting_quote') passo = podePreco
-    ? { txt: 'Falta dar preço aos serviços.', btn: aba === 'trabalho' ? undefined : 'Dar preço', run: () => setTab('trabalho') }
-    : { txt: 'À espera do preço da gestão.' }
-  else if (jo.status === 'quote_sent') passo = { txt: 'À espera da resposta do cliente ao orçamento.' }
+    ? { txt: 'Falta preparar o orçamento e enviá-lo ao cliente.', btn: aba === 'orc' ? undefined : 'Preparar orçamento', run: () => setTab('orc') }
+    : { txt: 'O orçamento está a ser preparado pelo dono.' }
+  else if (jo.status === 'quote_sent') passo = { txt: 'Orçamento enviado. À espera da resposta do cliente.', ...(temOrc && aba !== 'orc' ? { btn: 'Registar resposta', run: () => setTab('orc') } : {}) }
   else if (['approved', 'in_progress'].includes(jo.status)) passo = {
     txt: svcs.length === 0 ? 'Ainda não há serviços neste carro.' : todosProntos ? 'Todos os serviços estão feitos.' : `${svcDone} de ${svcs.length} serviços feitos${svcWaiting > 0 ? ` · ${svcWaiting} à espera` : ''}.`,
     ...(podeQC ? { btn: 'Iniciar QC de saída', run: iniciarQC, fraco: !todosProntos } : {}) }
@@ -6537,57 +6555,11 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
               <div className="os-reject-note"><i className="ti ti-alert-triangle" aria-hidden="true"></i> Diagnóstico devolvido: {jo.diag_rejected_note}</div>
             )}
             {(faseIdx <= 1 || jo.scan_status !== 'exempt' || jo.scan_exempt_reason !== 'Entrou antes desta regra') && <ScanBox joId={joId} onChanged={load} />}
-            <h2 className="sec-title">Problemas encontrados</h2>
-            <div className="prob-list">
-              {problems.map((p: any) => (
-                <div key={p.id} className="prob-card">
-                  <div className="prob-head">
-                    <span className={`prob-origin o-${p.origin}`}>{p.origin === 'customer' ? 'Cliente' : 'Equipa'}</span>
-                    <span className="prob-desc">{p.description}</span>
-                    {isDiag && <button className="prob-x" aria-label="Apagar problema" onClick={() => deleteProblem(p.id)}><i className="ti ti-x" aria-hidden="true"></i></button>}
-                  </div>
-                  {isDiag ? (
-                    <textarea className="prob-diag" placeholder="Diagnóstico: o que se concluiu…" defaultValue={p.diagnosis || ''}
-                      onBlur={e => { if (e.target.value !== (p.diagnosis || '')) updateProblem(p.id, { diagnosis: e.target.value }) }} rows={2} />
-                  ) : p.diagnosis ? <div className="prob-diag-view">{p.diagnosis}</div> : <div className="prob-diag-empty">Sem diagnóstico registado</div>}
-                  <div className="prob-photos">
-                    {(p.photos || []).map((ph: any) => ph.url && (
-                      <div key={ph.id} className="prob-photo" onClick={() => setPhotoView(ph.url)}><img src={ph.url} alt="evidência" /></div>
-                    ))}
-                    {isDiag && <button className="prob-add-photo" aria-label="Juntar fotografia" onClick={() => addPhoto(p.id)}><i className="ti ti-camera" aria-hidden="true"></i></button>}
-                  </div>
-
-                  {/* Decisão: o que fazer com este achado */}
-                  {p.status === 'converted' ? (
-                    <div className="prob-decided ok"><i className="ti ti-arrow-right" aria-hidden="true"></i> Virou serviço: {p.service_name}</div>
-                  ) : p.status === 'dismissed' ? (
-                    <div className="prob-decided no">
-                      <div><i className="ti ti-ban" aria-hidden="true"></i> Dispensado: {p.dismiss_reason}</div>
-                      <button className="prob-undo" onClick={() => reopenProblem(p.id)}>Reabrir</button>
-                    </div>
-                  ) : !podeGerirOS ? null : (
-                    <div className="prob-decide">
-                      <button className="btn-ghost btn-sm" onClick={() => dismissProblem(p.id)}>Não fazer</button>
-                      <button className="btn-primary btn-sm" onClick={() => toService(p)}>
-                        <i className="ti ti-tool" aria-hidden="true"></i> Passar a serviço
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-              {problems.length === 0 && <p className="empty">Sem problemas na lista.</p>}
-            </div>
+            <DiagBoard joId={joId} data={data} edit={isDiag} load={load} say={say} onPhoto={setPhotoView} onDeleteProblem={deleteProblem}
+              legacy={{ toService, dismiss: dismissProblem, reopen: reopenProblem }} />
 
             {isDiag && (
               <>
-                <div className="prob-add">
-                  <input value={newProblem} onChange={e => setNewProblem(e.target.value)} placeholder="Acrescentar problema detectado pela equipa…" aria-label="Novo problema"
-                    disabled={acting}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addProblem() } }} />
-                  <button className="btn-primary" aria-label="Acrescentar problema" onClick={addProblem} disabled={acting || newProblem.trim().length < 2}>
-                    {acting ? <i className="ti ti-loader-2 spin" aria-hidden="true"></i> : <i className="ti ti-plus" aria-hidden="true"></i>}
-                  </button>
-                </div>
                 <label className="fl" style={{ marginTop: 16 }}>Notas gerais do diagnóstico (opcional)</label>
                 <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Observações gerais…" />
               </>
@@ -6677,6 +6649,9 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
             <PartsToBuy services={data?.services || []} />
           </>
         )}
+
+        {/* ── ORÇAMENTO ───────────────────────────────────── */}
+        {aba === 'orc' && temOrc && <QuoteTab joId={joId} say={say} onChanged={() => { setTab('orc'); load() }} />}
 
         {/* ── ENTREGA ─────────────────────────────────────── */}
         {aba === 'entrega' && (
@@ -6937,6 +6912,8 @@ function Definicoes() {
         name: w.name, nuit: w.nuit || null, phone: w.phone || null, email: w.email || null, address: w.address || null,
         brandColor: w.brand_primary_color, diagAuthorizationOn: !!w.diag_authorization_on, allowThirdPartySigner: !!w.allow_third_party_signer,
         scanRequired: w.scan_required !== false,
+        laborRate: Math.max(0, parseFloat(String(w.labor_rate ?? 0)) || 0),
+        quoteReminders: (w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')).split('\n').map((x: string) => x.trim()).filter((x: string) => x.length >= 2).slice(0, 12),
         staleDays: Math.min(60, Math.max(1, parseInt(String(w.stale_days ?? 3), 10) || 3)) }) })
       // aplica já o nome e a cor a esta sessão (os outros apanham na próxima entrada)
       const s = useSession.getState()
@@ -7007,6 +6984,14 @@ function Definicoes() {
               <div className="regra">
                 <div><strong>Diagnóstico precisa de autorização</strong><span>Depois de submetido, a gestão tem de o autorizar antes de seguir para orçamento.</span></div>
                 <Sw on={!!w.diag_authorization_on} onChange={v => setW({ ...w, diag_authorization_on: v })} label="Diagnóstico precisa de autorização" />
+              </div>
+              <div className="regra">
+                <div><strong>Mão-de-obra por hora</strong><span>Valor usado no orçamento quando um serviço é cobrado por horas. Mudar aqui não altera orçamentos já feitos.</span></div>
+                <div className="dias-in"><input type="number" min={0} step={50} aria-label="Mão-de-obra por hora, em meticais" style={{ width: 96 }} value={w.labor_rate ?? ''} onChange={e => setW({ ...w, labor_rate: e.target.value })} /><span>MT</span></div>
+              </div>
+              <div className="regra" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 6 }}>
+                <div><strong>Linhas que não podem faltar no orçamento</strong><span>Além da mão-de-obra e das peças. Em cada orçamento, cada uma leva um valor ou "não se aplica". Uma por linha.</span></div>
+                <textarea aria-label="Linhas que não podem faltar no orçamento" rows={3} style={{ width: '100%' }} value={w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')} onChange={e => setW({ ...w, quote_reminders_txt: e.target.value })} />
               </div>
               <div className="regra">
                 <div><strong>Diagnóstico electrónico (scan) obrigatório</strong><span>Todos os carros têm de ter o relatório do scan (PDF ou fotos), ou uma excepção justificada pela gestão, antes de o diagnóstico ser fechado.</span></div>
@@ -7085,6 +7070,477 @@ function Definicoes() {
         </>
       )}
     </main>
+  )
+}
+
+// ── DIAGNÓSTICO: QUEIXAS → VERIFICAÇÕES → CAUSAS (v109) ──────
+// Queixa = o que o cliente reclama ou a equipa viu. Verificação = o
+// que se foi ver, com resultado, notas e fotos. Causa = o que está
+// realmente avariado; marca as queixas que explica e é dela que sai
+// o que há a fazer.
+function DiagBoard({ joId, data, edit, load, say, onPhoto, onDeleteProblem, legacy }: {
+  joId: string; data: any; edit: boolean; load: () => Promise<any> | void; say: (k: 'err' | 'ok', t: string) => void
+  onPhoto: (url: string) => void; onDeleteProblem: (pid: string) => void
+  legacy: { toService: (p: any) => void; dismiss: (pid: string) => void; reopen: (pid: string) => void }
+}) {
+  const podeGerir = useSession(s => s.can('os:manage'))
+  const problems: any[] = data?.problems || [], checks: any[] = data?.checks || [], causes: any[] = data?.causes || [], services: any[] = data?.services || []
+  const [novaQ, setNovaQ] = useState(''); const [origem, setOrigem] = useState<'team' | 'customer'>('team')
+  const [novaV, setNovaV] = useState<Record<string, string>>({})
+  const [causa, setCausa] = useState<any>(null)        // { id?, description, note, problemIds: string[] }
+  const [semCausa, setSemCausa] = useState<any>(null)  // { pid, reason }
+  const [busy, setBusy] = useState(false)
+  const fotoRef = useRef<HTMLInputElement>(null); const fotoPara = useRef<string | null>(null)
+
+  const chamar = async (url: string, body?: any, method = 'POST') => {
+    if (busy) return false
+    setBusy(true)
+    try { await api(url, { method, body: body !== undefined ? JSON.stringify(body) : undefined }); await load(); return true }
+    catch (e: any) { say('err', e?.message || 'Não foi possível guardar.'); return false }
+    finally { setBusy(false) }
+  }
+  const causasDe = (pid: string) => causes.filter(c => (c.problemIds || []).includes(pid))
+  const antiga = (p: any) => p.status === 'converted' || p.status === 'dismissed'
+  const resolvida = (p: any) => antiga(p) || causasDe(p.id).length > 0 || !!p.no_cause_reason
+  const porResolver = problems.filter(p => !resolvida(p)).length
+  const curto = (t: string) => (t || '').length > 34 ? t.slice(0, 32).trim() + '…' : t
+
+  const addQueixa = async () => {
+    if (novaQ.trim().length < 2) return
+    if (await chamar(`/api/v1/os/${joId}/problems`, { description: novaQ.trim(), origin: origem })) setNovaQ('')
+  }
+  const addVerif = async (pid: string) => {
+    const t = (novaV[pid] || '').trim(); if (t.length < 2) return
+    if (await chamar(`/api/v1/os/problems/${pid}/checks`, { title: t })) setNovaV(v => ({ ...v, [pid]: '' }))
+  }
+  const enviarFoto = async (f: File | undefined) => {
+    const cid = fotoPara.current; if (!f || !cid) return
+    try {
+      const img = await compressImage(f, 1600, 0.75)
+      const b64 = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('leitura')); fr.readAsDataURL(img) })
+      await chamar(`/api/v1/os/checks/${cid}/photos`, { imageBase64: b64 })
+    } catch { say('err', 'Não foi possível juntar a fotografia.') }
+  }
+  const guardarCausa = async () => {
+    if (!causa || causa.description.trim().length < 2) return
+    const body = { description: causa.description.trim(), note: causa.note?.trim() || null, problemIds: causa.problemIds }
+    if (await chamar(causa.id ? `/api/v1/os/causes/${causa.id}` : `/api/v1/os/${joId}/causes`, body)) setCausa(null)
+  }
+  const alternarQ = (pid: string) => setCausa((c: any) => ({ ...c, problemIds: c.problemIds.includes(pid) ? c.problemIds.filter((x: string) => x !== pid) : [...c.problemIds, pid] }))
+
+  return (
+    <div className="diag">
+      <input ref={fotoRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { enviarFoto(e.target.files?.[0]); e.target.value = '' }} />
+
+      {/* ── QUEIXAS ─────────────────────────────────────────── */}
+      <div className="diag-head">
+        <h2 className="sec-title">1 · Queixas e observações</h2>
+        {edit && porResolver > 0 && <span className="pill ph-quote">{porResolver} sem causa</span>}
+      </div>
+      <div className="prob-list">
+        {problems.length === 0 && <p className="empty">Sem queixas registadas.</p>}
+        {problems.map((p: any) => {
+          const vs = checks.filter(c => c.problem_id === p.id), cs = causasDe(p.id)
+          return (
+            <div key={p.id} className={`prob-card queixa ${edit && !resolvida(p) ? 'aberta' : ''}`}>
+              <div className="prob-head">
+                <span className={`prob-origin o-${p.origin}`}>{p.origin === 'customer' ? 'Cliente' : 'Equipa'}</span>
+                <span className="prob-desc">{p.description}</span>
+                {edit && podeGerir && <button className="prob-x" aria-label="Apagar queixa" onClick={() => onDeleteProblem(p.id)}><i className="ti ti-x" aria-hidden="true"></i></button>}
+              </div>
+              {p.diagnosis && <div className="prob-diag-view">{p.diagnosis}</div>}
+              {(p.photos || []).length > 0 && (
+                <div className="prob-photos">{p.photos.map((ph: any) => ph.url && <div key={ph.id} className="prob-photo" onClick={() => onPhoto(ph.url)}><img src={ph.url} alt="evidência" /></div>)}</div>
+              )}
+
+              {(vs.length > 0 || edit) && <div className="verif-t0">O que se verificou</div>}
+              {vs.map((v: any) => (
+                <div key={v.id} className={`verif ${v.done ? 'feita' : ''}`}>
+                  <button className="verif-ck" role="checkbox" aria-checked={v.done} aria-label={`${v.title}: ${v.done ? 'feita' : 'por fazer'}`} disabled={!edit}
+                    onClick={() => chamar(`/api/v1/os/checks/${v.id}`, { done: !v.done })}>{v.done && <i className="ti ti-check" aria-hidden="true"></i>}</button>
+                  <div className="verif-body">
+                    <span className="verif-nome">{v.title}</span>
+                    {edit
+                      ? <input className="verif-res" aria-label={`Resultado de ${v.title}`} defaultValue={v.result || ''} placeholder="Resultado e notas…"
+                          onBlur={e => { if (e.target.value.trim() !== (v.result || '')) chamar(`/api/v1/os/checks/${v.id}`, { result: e.target.value.trim() || null }) }} />
+                      : v.result ? <span className="verif-res-ro">{v.result}</span> : null}
+                    {(v.photos.length > 0 || edit) && (
+                      <div className="verif-fotos">
+                        {v.photos.map((ph: any) => <button key={ph.id} className="verif-foto" aria-label="Ver fotografia" onClick={() => onPhoto(ph.url)}><img src={ph.url} alt="" /></button>)}
+                        {edit && <button className="verif-foto add" aria-label={`Juntar fotografia a ${v.title}`} onClick={() => { fotoPara.current = v.id; fotoRef.current?.click() }}><i className="ti ti-camera" aria-hidden="true"></i></button>}
+                      </div>
+                    )}
+                    {v.done && v.done_by_name && <span className="verif-quem">Feita por {v.done_by_name}</span>}
+                  </div>
+                  {edit && <button className="prob-x" aria-label={`Apagar verificação ${v.title}`} onClick={() => chamar(`/api/v1/os/checks/${v.id}`, undefined, 'DELETE')}><i className="ti ti-x" aria-hidden="true"></i></button>}
+                </div>
+              ))}
+              {edit && (
+                <div className="verif-add">
+                  <input value={novaV[p.id] || ''} onChange={e => setNovaV(v => ({ ...v, [p.id]: e.target.value }))} aria-label="Nova verificação" placeholder="Acrescentar verificação…"
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addVerif(p.id) } }} />
+                  <button className="btn-icon" aria-label="Acrescentar verificação" disabled={busy || (novaV[p.id] || '').trim().length < 2} onClick={() => addVerif(p.id)}><i className="ti ti-plus" aria-hidden="true"></i></button>
+                </div>
+              )}
+
+              {/* Conclusão desta queixa */}
+              <div className="queixa-fim">
+                {cs.map((c: any) => <div key={c.id} className="queixa-causa"><i className="ti ti-arrow-right" aria-hidden="true"></i><span><small>Causa</small>{c.description}</span></div>)}
+                {p.no_cause_reason && (
+                  <div className="queixa-causa sem"><i className="ti ti-help-circle" aria-hidden="true"></i><span><small>Sem causa encontrada</small>{p.no_cause_reason}</span>
+                    {edit && <button className="prob-undo" onClick={() => chamar(`/api/v1/os/problems/${p.id}/no-cause`, { reason: '' })}>Anular</button>}</div>
+                )}
+                {p.status === 'converted' && <div className="prob-decided ok"><i className="ti ti-arrow-right" aria-hidden="true"></i> Virou serviço: {p.service_name}</div>}
+                {p.status === 'dismissed' && (
+                  <div className="prob-decided no"><div><i className="ti ti-ban" aria-hidden="true"></i> Dispensado: {p.dismiss_reason}</div>
+                    {podeGerir && <button className="prob-undo" onClick={() => legacy.reopen(p.id)}>Reabrir</button>}</div>
+                )}
+                {edit && !resolvida(p) && semCausa?.pid !== p.id && (
+                  <div className="queixa-acts">
+                    <span className="queixa-falta"><i className="ti ti-alert-triangle" aria-hidden="true"></i> Falta a causa</span>
+                    <button className="btn-ghost btn-sm" onClick={() => setSemCausa({ pid: p.id, reason: '' })}>Sem causa encontrada</button>
+                    <button className="btn-primary btn-sm" onClick={() => setCausa({ description: '', note: '', problemIds: [p.id] })}>Registar a causa</button>
+                  </div>
+                )}
+                {edit && semCausa?.pid === p.id && (
+                  <div className="queixa-sem">
+                    <label className="fl" htmlFor={`sc-${p.id}`}>O que se verificou e porque não se encontrou causa</label>
+                    <input id={`sc-${p.id}`} value={semCausa.reason} onChange={e => setSemCausa({ ...semCausa, reason: e.target.value })} placeholder="ex.: testado em estrada, não se reproduz" />
+                    <div className="rec-nav" style={{ marginTop: 8 }}>
+                      <button className="btn-ghost" onClick={() => setSemCausa(null)}>Voltar</button>
+                      <button className="btn-primary" disabled={busy || semCausa.reason.trim().length < 3} onClick={async () => { if (await chamar(`/api/v1/os/problems/${p.id}/no-cause`, { reason: semCausa.reason.trim() })) setSemCausa(null) }}>Guardar</button>
+                    </div>
+                  </div>
+                )}
+                {/* carros de antes do novo diagnóstico: decisão directa, como era */}
+                {!edit && podeGerir && !resolvida(p) && (
+                  <div className="prob-decide">
+                    <button className="btn-ghost btn-sm" onClick={() => legacy.dismiss(p.id)}>Não fazer</button>
+                    <button className="btn-primary btn-sm" onClick={() => legacy.toService(p)}><i className="ti ti-tool" aria-hidden="true"></i> Passar a serviço</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {edit && (
+        <div className="queixa-nova">
+          <div className="seg seg-sm" role="group" aria-label="Origem">
+            <button className={origem === 'team' ? 'on' : ''} aria-pressed={origem === 'team'} onClick={() => setOrigem('team')}>A equipa observou</button>
+            <button className={origem === 'customer' ? 'on' : ''} aria-pressed={origem === 'customer'} onClick={() => setOrigem('customer')}>O cliente disse</button>
+          </div>
+          <div className="prob-add">
+            <input value={novaQ} onChange={e => setNovaQ(e.target.value)} placeholder="Acrescentar queixa ou observação…" aria-label="Nova queixa" disabled={busy}
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addQueixa() } }} />
+            <button className="btn-primary" aria-label="Acrescentar queixa" onClick={addQueixa} disabled={busy || novaQ.trim().length < 2}><i className="ti ti-plus" aria-hidden="true"></i></button>
+          </div>
+        </div>
+      )}
+
+      {/* ── CAUSAS ──────────────────────────────────────────── */}
+      {(edit || causes.length > 0) && (
+        <>
+          <div className="diag-head" style={{ marginTop: 26 }}>
+            <h2 className="sec-title">2 · Causas encontradas</h2>
+          </div>
+          {causes.length === 0 && !causa && <p className="hint" style={{ margin: '0 0 10px' }}>Ainda sem causas. Uma causa pode explicar várias queixas ao mesmo tempo.</p>}
+          <div className="prob-list">
+            {causes.map((c: any) => {
+              const svs = services.filter(s => s.cause_id === c.id), qs = problems.filter(p => (c.problemIds || []).includes(p.id))
+              if (causa?.id === c.id) return null
+              return (
+                <div key={c.id} className="prob-card causa">
+                  <div className="prob-head">
+                    <span className="causa-ic" aria-hidden="true"><i className="ti ti-bulb"></i></span>
+                    <span className="prob-desc">{c.description}</span>
+                    {edit && <button className="prob-x" aria-label="Editar causa" onClick={() => setCausa({ id: c.id, description: c.description, note: c.note || '', problemIds: [...(c.problemIds || [])] })}><i className="ti ti-pencil" aria-hidden="true"></i></button>}
+                    {edit && podeGerir && <button className="prob-x" aria-label="Apagar causa" onClick={() => chamar(`/api/v1/os/causes/${c.id}`, undefined, 'DELETE')}><i className="ti ti-x" aria-hidden="true"></i></button>}
+                  </div>
+                  {c.note && <div className="prob-diag-view">{c.note}</div>}
+                  <div className="causa-linha"><small>Explica</small>
+                    {qs.length === 0 ? <span className="causa-vazio">Nenhuma queixa ligada</span> : <div className="chips">{qs.map(q => <span key={q.id} className="chip-ro">{curto(q.description)}</span>)}</div>}
+                  </div>
+                  <div className="causa-linha"><small>O que há a fazer</small>
+                    {svs.length === 0 ? <span className="causa-vazio">{podeGerir && edit ? 'Ainda nada. Acrescenta os serviços que resolvem esta causa.' : 'Ainda sem serviços definidos.'}</span>
+                      : <div className="causa-svs">{svs.map(s => <span key={s.id}><i className="ti ti-tool" aria-hidden="true"></i> {s.type_name}</span>)}</div>}
+                  </div>
+                  {edit && podeGerir && <AddService joId={joId} causeId={c.id} rotulo="Acrescentar serviço para esta causa" serviceTypes={data?.serviceTypes || []} onAdded={() => load()} say={say} />}
+                </div>
+              )
+            })}
+          </div>
+          {edit && causa && (
+            <div className="lanc-card causa-form">
+              <h2 className="sec-title">{causa.id ? 'Editar causa' : 'Nova causa'}</h2>
+              <label className="fl" htmlFor="ca-desc">O que está realmente avariado</label>
+              <input id="ca-desc" value={causa.description} onChange={e => setCausa({ ...causa, description: e.target.value })} placeholder="ex.: bomba de alta pressão com fuga" autoFocus />
+              <label className="fl" htmlFor="ca-nota" style={{ marginTop: 10 }}>Notas (opcional)</label>
+              <textarea id="ca-nota" rows={2} value={causa.note} onChange={e => setCausa({ ...causa, note: e.target.value })} />
+              <div className="fl" style={{ marginTop: 10 }}>Que queixas explica?</div>
+              <div className="chips">
+                {problems.filter(p => !antiga(p)).map(p => (
+                  <button key={p.id} className={`chip ${causa.problemIds.includes(p.id) ? 'on' : ''}`} aria-pressed={causa.problemIds.includes(p.id)} onClick={() => alternarQ(p.id)}>{curto(p.description)}</button>
+                ))}
+              </div>
+              <div className="lanc-acoes">
+                <button className="btn-factura" onClick={() => setCausa(null)}>Cancelar</button>
+                <button className="btn-primary lanc-guardar" disabled={busy || causa.description.trim().length < 2} onClick={guardarCausa}>{causa.id ? 'Guardar alterações' : 'Guardar causa'}</button>
+              </div>
+            </div>
+          )}
+          {edit && !causa && <button className="chip chip-mais" onClick={() => setCausa({ description: '', note: '', problemIds: [] })}><i className="ti ti-plus" aria-hidden="true"></i> Nova causa</button>}
+        </>
+      )}
+    </div>
+  )
+}
+
+// ── ORÇAMENTO (v110) ─────────────────────────────────────────
+// O dono prepara: mão-de-obra por horas (ou preço fixo), peças e
+// outras linhas. A app não deixa enviar com coisas esquecidas.
+// Enviar grava a versão; o cliente aprova tudo ou pede alterações.
+// A gestão vê o estado e regista a resposta — sem ver valores.
+const lerValor = (v: any): number | null => { const s = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'); if (s === '') return null; const n = parseFloat(s); return isNaN(n) ? null : n }
+function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok', t: string) => void; onChanged: () => void }) {
+  const podeGerir = useSession(s => s.can('os:manage'))
+  const [q, setQ] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [ed, setEd] = useState<Record<string, string>>({})          // valores a meio de escrever
+  const [modo, setModo] = useState<Record<string, 'horas' | 'fixo'>>({})
+  const [nova, setNova] = useState<{ label: string; amount: string } | null>(null)
+  const [resp, setResp] = useState<any>(null)                        // { tipo: 'ok' | 'alt', via, note }
+  const [verAntigas, setVerAntigas] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const load = () => api(`/api/v1/os/${joId}/quote`).then(r => { setQ(r); setEd({}) }).catch((e: any) => setErro(e?.message || 'Não foi possível carregar o orçamento.'))
+  useEffect(() => { load() }, [joId])
+
+  const chamar = async (url: string, body?: any, method = 'POST', depois?: () => void) => {
+    setBusy(true)
+    try { const r = await api(url, { method, body: body !== undefined ? JSON.stringify(body) : undefined }); await load(); depois?.(); return r }
+    catch (e: any) { say('err', e?.message || 'Não foi possível guardar.'); await load(); return null }
+    finally { setBusy(false) }
+  }
+  const pdf = async (version?: number) => {
+    try { const r = await api(`/api/v1/os/${joId}/quote/pdf${version ? `?version=${version}` : ''}`); if (r.url) window.open(r.url, '_blank') }
+    catch (e: any) { say('err', e?.message || 'Não foi possível gerar o PDF.') }
+  }
+  const enviarFicheiros = async (files: FileList | null) => {
+    if (!files?.length) return
+    setBusy(true)
+    for (const f of Array.from(files)) {
+      try {
+        const ePdf = f.type === 'application/pdf'
+        if (!ePdf && !f.type.startsWith('image/')) continue
+        const blob = ePdf ? f : await compressImage(f, 1800, 0.8)
+        const b64 = await new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('leitura')); fr.readAsDataURL(blob) })
+        await api(`/api/v1/os/${joId}/quote/files`, { method: 'POST', body: JSON.stringify({ fileBase64: b64, fileName: f.name, contentType: ePdf ? 'application/pdf' : 'image/jpeg' }) })
+      } catch (e: any) { say('err', e?.message || `"${f.name}" não subiu.`) }
+    }
+    setBusy(false); load()
+  }
+
+  if (erro && !q) return <div className="banner err">{erro}</div>
+  if (!q) return <p className="empty">A carregar…</p>
+  const d = q.draft, ultima = q.versions[0], enviada = q.status === 'quote_sent'
+  const fase = q.status === 'awaiting_quote' ? 'preparar' : enviada ? 'enviado' : ['approved', 'in_progress', 'quality_check', 'ready', 'delivered'].includes(q.status) ? 'depois' : 'antes'
+  const dataPt = (s: string) => new Date(s).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  const v = (k: string, actual: any) => ed[k] !== undefined ? ed[k] : (actual != null ? String(Number(actual)) : '')
+  const mudou = (k: string, actual: any) => ed[k] !== undefined && lerValor(ed[k]) !== (actual != null ? Number(actual) : null)
+  const modoDe = (s: any): 'horas' | 'fixo' => modo[s.id] || (s.labor_hours != null ? 'horas' : s.price != null ? 'fixo' : 'horas')
+
+  const resumoVersao = (ver: any) => {
+    const s = typeof ver.snapshot === 'string' ? JSON.parse(ver.snapshot) : ver.snapshot
+    if (!s) return null
+    return (
+      <div className="orc-ro">
+        {(s.services || []).map((sv: any) => {
+          const its = (s.items || []).filter((i: any) => i.job_service_id === sv.id)
+          return (
+            <div key={sv.id} className="orc-ro-svc">
+              <div className="orc-ro-l t"><span>{sv.type_name}</span><strong>{fmtMT((Number(sv.price) || 0) + its.reduce((a: number, i: any) => a + (Number(i.price) || 0), 0))}</strong></div>
+              <div className="orc-ro-l"><span>Mão-de-obra{sv.labor_hours != null ? ` (${Number(sv.labor_hours)} h)` : ''}</span><span>{fmtMT(sv.price)}</span></div>
+              {its.map((i: any) => <div key={i.id} className="orc-ro-l"><span>{i.label}{i.qty ? ` — ${Number(i.qty)}${i.unit ? ' ' + i.unit : ''}` : ''}</span><span>{fmtMT(i.price)}</span></div>)}
+            </div>
+          )
+        })}
+        {(s.lines || []).filter((l: any) => !l.skipped && l.amount != null).map((l: any) => <div key={l.id} className="orc-ro-l t"><span>{l.label}</span><strong>{fmtMT(l.amount)}</strong></div>)}
+        <div className="orc-total"><span>Total</span><strong>{fmtMT(ver.total)}</strong></div>
+      </div>
+    )
+  }
+  const estadoVersao = (ver: any) => ver.status === 'approved' ? `Aprovado${ver.decided_via ? ' por ' + ver.decided_via : ''} · ${dataPt(ver.decided_at)}${ver.decided_by_name ? ' · registado por ' + ver.decided_by_name : ''}`
+    : ver.status === 'changes_requested' ? `O cliente pediu alterações · ${dataPt(ver.decided_at)}` : `Enviado em ${dataPt(ver.sent_at)}${ver.sent_by_name ? ' por ' + ver.sent_by_name : ''} · à espera de resposta`
+
+  return (
+    <div className="orc">
+      {/* Estado */}
+      <div className={`orc-estado e-${fase}`}>
+        <i className={`ti ${fase === 'depois' ? 'ti-circle-check' : fase === 'enviado' ? 'ti-send' : 'ti-pencil'}`} aria-hidden="true"></i>
+        <div>
+          <strong>{fase === 'antes' ? 'O diagnóstico ainda não foi fechado' : fase === 'preparar' ? (ultima ? `A preparar a versão ${ultima.version + 1}` : 'Orçamento por preparar') : fase === 'enviado' ? `Versão ${ultima?.version} enviada ao cliente` : ultima ? `Versão ${ultima.version} aprovada` : 'Sem orçamento registado'}</strong>
+          <span>{fase === 'antes' ? (q.canPrice ? 'Já podes ir pondo preços; só se envia depois de o diagnóstico estar fechado.' : 'O orçamento é preparado pelo dono depois do diagnóstico.')
+            : fase === 'preparar' ? (ultima?.status === 'changes_requested' ? `O cliente pediu: «${ultima.decided_note}»` : q.canPrice ? 'Preenche os valores e dá-o como enviado quando o mandares ao cliente.' : 'O dono está a preparar o orçamento.')
+            : ultima ? estadoVersao(ultima) : 'Este carro avançou sem orçamento registado na app.'}</span>
+        </div>
+      </div>
+
+      {/* Resposta do cliente */}
+      {enviada && podeGerir && !resp && (
+        <div className="orc-resp">
+          <button className="btn-next fraco" onClick={() => setResp({ tipo: 'alt', via: '', note: '' })}>O cliente pediu alterações</button>
+          <button className="btn-next" onClick={() => setResp({ tipo: 'ok', via: '', note: '' })}>O cliente aprovou</button>
+        </div>
+      )}
+      {enviada && resp && (
+        <div className="lanc-card orc-resp-form">
+          <h2 className="sec-title">{resp.tipo === 'ok' ? 'O cliente aprovou o orçamento inteiro' : 'O que o cliente quer alterar?'}</h2>
+          {resp.tipo === 'ok' && (
+            <>
+              <div className="fl">Por que via?</div>
+              <div className="chips">{(q.vias || []).map((x: string) => <button key={x} className={`chip ${resp.via === x ? 'on' : ''}`} aria-pressed={resp.via === x} onClick={() => setResp({ ...resp, via: x })}>{x}</button>)}</div>
+            </>
+          )}
+          <label className="fl" htmlFor="orc-nota" style={{ marginTop: 10 }}>{resp.tipo === 'ok' ? 'Nota (opcional)' : 'Escreve o pedido do cliente'}</label>
+          <textarea id="orc-nota" rows={2} value={resp.note} onChange={e => setResp({ ...resp, note: e.target.value })} placeholder={resp.tipo === 'ok' ? '' : 'ex.: tirar a limpeza do EGR, ver alternativa mais barata para os discos'} />
+          {resp.tipo === 'alt' && <div className="lanc-nature">O orçamento volta ao dono, que prepara uma versão nova. A actual fica no histórico.</div>}
+          <div className="lanc-acoes">
+            <button className="btn-factura" onClick={() => setResp(null)}>Voltar</button>
+            <button className="btn-primary lanc-guardar" disabled={busy || (resp.tipo === 'ok' ? !resp.via : resp.note.trim().length < 3)}
+              onClick={async () => { const r = await chamar(`/api/v1/os/${joId}/quote/${resp.tipo === 'ok' ? 'approve' : 'changes'}`, { via: resp.via || undefined, note: resp.note.trim() || null }); if (r) { setResp(null); onChanged(); say('ok', resp.tipo === 'ok' ? 'Aprovação registada. O carro passa para o trabalho.' : 'Pedido registado. O orçamento voltou ao dono.') } }}>
+              {resp.tipo === 'ok' ? 'Registar aprovação' : 'Registar pedido'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Versão enviada / aprovada (só o dono vê valores) */}
+      {q.canPrice && (fase === 'enviado' || fase === 'depois') && ultima && (
+        <>
+          <div className="diag-head" style={{ marginTop: 18 }}><h2 className="sec-title">Versão {ultima.version}</h2>
+            <button className="btn-ghost btn-sm" onClick={() => pdf(ultima.version)}><i className="ti ti-file-type-pdf" aria-hidden="true"></i> PDF</button></div>
+          {resumoVersao(ultima)}
+        </>
+      )}
+
+      {/* Editor (dono) */}
+      {q.canPrice && d && (fase === 'preparar' || fase === 'antes') && (
+        <>
+          <div className="diag-head" style={{ marginTop: 18 }}><h2 className="sec-title">Serviços e peças</h2><span className="page-head-sub">{fmtMT(d.laborRate)} / hora</span></div>
+          {d.services.length === 0 && <p className="hint" style={{ margin: 0 }}>Ainda não há serviços. Criam-se no Diagnóstico, a partir das causas.</p>}
+          {d.services.map((s: any) => {
+            const m = modoDe(s), its = d.items.filter((i: any) => i.job_service_id === s.id), kh = 'h' + s.id, kf = 'f' + s.id
+            const horas = lerValor(v(kh, s.labor_hours))
+            return (
+              <div key={s.id} className={`orc-svc ${s.price == null ? 'falta' : ''}`}>
+                <div className="orc-svc-t">{s.type_name}</div>
+                <div className="orc-mo">
+                  <span className="orc-mo-l">Mão-de-obra</span>
+                  <div className="seg seg-sm" role="group" aria-label={`Como se cobra ${s.type_name}`}>
+                    <button className={m === 'horas' ? 'on' : ''} aria-pressed={m === 'horas'} onClick={() => setModo(x => ({ ...x, [s.id]: 'horas' }))}>Por horas</button>
+                    <button className={m === 'fixo' ? 'on' : ''} aria-pressed={m === 'fixo'} onClick={() => setModo(x => ({ ...x, [s.id]: 'fixo' }))}>Preço fixo</button>
+                  </div>
+                </div>
+                {m === 'horas' ? (
+                  <div className="orc-horas" onBlur={() => { if (mudou(kh, s.labor_hours) || (ed[kh] !== undefined && s.labor_hours == null && horas != null)) chamar(`/api/v1/os/services/${s.id}/labor`, { hours: horas }) }}>
+                    <input type="text" inputMode="decimal" aria-label={`Horas de ${s.type_name}`} value={v(kh, s.labor_hours)} placeholder="0" onChange={e => setEd(x => ({ ...x, [kh]: e.target.value.replace(/[^0-9.,]/g, '') }))} />
+                    <span>h × {fmtMT(d.laborRate)}</span>
+                    <strong>{horas != null ? fmtMT(horas * d.laborRate) : '—'}</strong>
+                  </div>
+                ) : (
+                  <div className="orc-linha" onBlur={() => { if (mudou(kf, s.price) || s.labor_hours != null) chamar(`/api/v1/os/services/${s.id}/labor`, { fixedPrice: lerValor(v(kf, s.price)) }) }}>
+                    <span>Preço da mão-de-obra</span>
+                    <div className="orc-val"><MoneyInput value={v(kf, s.price)} onChange={x => setEd(e => ({ ...e, [kf]: x }))} placeholder="0,00" /></div>
+                  </div>
+                )}
+                {its.map((i: any) => (
+                  <div key={i.id} className={`orc-linha ${i.price == null ? 'falta' : ''}`} onBlur={() => { if (mudou('i' + i.id, i.price)) chamar(`/api/v1/os/items/${i.id}/price`, { price: lerValor(ed['i' + i.id]) }) }}>
+                    <span>{i.label}{i.qty ? <em> · {Number(i.qty)}{i.unit ? ' ' + i.unit : ''}</em> : null}</span>
+                    <div className="orc-val"><MoneyInput value={v('i' + i.id, i.price)} onChange={x => setEd(e => ({ ...e, ['i' + i.id]: x }))} placeholder="Preço" /></div>
+                  </div>
+                ))}
+                {its.length === 0 && <div className="orc-sem">Sem peças. Juntam-se no separador Trabalho.</div>}
+              </div>
+            )
+          })}
+
+          <div className="diag-head" style={{ marginTop: 20 }}><h2 className="sec-title">Outras linhas</h2></div>
+          <div className="orc-svc">
+            {[...d.reminders.map((r: string) => ({ label: r, lembrete: true, l: d.lines.find((x: any) => x.label.toLowerCase() === r.toLowerCase()) })),
+              ...d.lines.filter((x: any) => !d.reminders.some((r: string) => r.toLowerCase() === x.label.toLowerCase())).map((x: any) => ({ label: x.label, lembrete: false, l: x }))].map((o: any) => {
+              const k = 'l' + o.label, falta = o.lembrete && (!o.l || (!o.l.skipped && o.l.amount == null))
+              return (
+                <div key={o.label} className={`orc-linha ${falta ? 'falta' : ''} ${o.l?.skipped ? 'na' : ''}`} onBlur={() => { if (!o.l?.skipped && mudou(k, o.l?.amount)) chamar(`/api/v1/os/${joId}/quote/lines`, { label: o.label, amount: lerValor(ed[k]) }) }}>
+                  <span>{o.label}{o.l?.skipped && <em> · não se aplica</em>}</span>
+                  {!o.l?.skipped && <div className="orc-val"><MoneyInput value={v(k, o.l?.amount)} onChange={x => setEd(e => ({ ...e, [k]: x }))} placeholder="Valor" /></div>}
+                  {o.lembrete
+                    ? <button className="orc-na" aria-pressed={!!o.l?.skipped} onClick={() => chamar(`/api/v1/os/${joId}/quote/lines`, { label: o.label, skipped: !o.l?.skipped, amount: null })}>{o.l?.skipped ? 'Afinal aplica-se' : 'Não se aplica'}</button>
+                    : <button className="btn-icon" aria-label={`Tirar a linha ${o.label}`} onClick={() => chamar(`/api/v1/os/quote/lines/${o.l.id}`, undefined, 'DELETE')}><i className="ti ti-x" aria-hidden="true"></i></button>}
+                </div>
+              )
+            })}
+            {nova ? (
+              <div className="orc-nova">
+                <input aria-label="Nome da linha" value={nova.label} onChange={e => setNova({ ...nova, label: e.target.value })} placeholder="ex.: Transporte de peças" autoFocus />
+                <div className="orc-val"><MoneyInput value={nova.amount} onChange={x => setNova({ ...nova, amount: x })} placeholder="Valor" /></div>
+                <button className="btn-primary btn-sm" disabled={busy || nova.label.trim().length < 2 || lerValor(nova.amount) == null} onClick={() => chamar(`/api/v1/os/${joId}/quote/lines`, { label: nova.label.trim(), amount: lerValor(nova.amount) }, 'POST', () => setNova(null))}>Juntar</button>
+                <button className="btn-icon" aria-label="Cancelar" onClick={() => setNova(null)}><i className="ti ti-x" aria-hidden="true"></i></button>
+              </div>
+            ) : <button className="lanc-link" onClick={() => setNova({ label: '', amount: '' })}>+ Outra linha</button>}
+          </div>
+
+          <div className="orc-total grande"><span>Total do orçamento</span><strong>{fmtMT(d.total)}</strong></div>
+          {d.pending.length > 0 && fase === 'preparar' && (
+            <div className="orc-pend" role="status">
+              <strong><i className="ti ti-alert-triangle" aria-hidden="true"></i> Falta antes de enviar</strong>
+              <ul>{d.pending.map((p: string) => <li key={p}>{p}</li>)}</ul>
+            </div>
+          )}
+          <div className="orc-resp">
+            <button className="btn-next fraco" disabled={busy} onClick={() => pdf()}><i className="ti ti-file-type-pdf" aria-hidden="true"></i> Ver PDF</button>
+            {fase === 'preparar' && <button className="btn-next" disabled={busy || d.pending.length > 0}
+              onClick={async () => { const r = await chamar(`/api/v1/os/${joId}/quote/send`, {}); if (r) { onChanged(); say('ok', `Versão ${r.version} gravada como enviada. Envia o PDF ao cliente.`) } }}>Dar como enviado ao cliente</button>}
+          </div>
+          {fase === 'preparar' && <p className="hint" style={{ margin: '8px 0 0' }}>A app não envia nada ao cliente: grava esta versão e tu mandas o PDF.</p>}
+        </>
+      )}
+
+      {/* Histórico */}
+      {q.versions.length > (fase === 'preparar' || fase === 'antes' ? 0 : 1) && (
+        <>
+          <div className="diag-head" style={{ marginTop: 22 }}><h2 className="sec-title">Versões anteriores</h2>
+            <button className="btn-ghost btn-sm" aria-expanded={verAntigas} onClick={() => setVerAntigas(!verAntigas)}>{verAntigas ? 'Esconder' : 'Ver'}</button></div>
+          {verAntigas && q.versions.slice(fase === 'preparar' || fase === 'antes' ? 0 : 1).map((ver: any) => (
+            <div key={ver.id} className="orc-hist">
+              <div className="orc-hist-t"><strong>Versão {ver.version}{q.canPrice && ver.total != null ? ` · ${fmtMT(ver.total)}` : ''}</strong>
+                {q.canPrice && <button className="btn-ghost btn-sm" onClick={() => pdf(ver.version)}>PDF</button>}</div>
+              <span>{estadoVersao(ver)}</span>
+              {ver.decided_note && <span>«{ver.decided_note}»</span>}
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* Cotações de fornecedores */}
+      <div className="diag-head" style={{ marginTop: 22 }}><h2 className="sec-title">Cotações de fornecedores</h2></div>
+      <input ref={fileRef} type="file" accept="image/*,application/pdf" multiple hidden onChange={e => { enviarFicheiros(e.target.files); e.target.value = '' }} />
+      {q.files.length === 0 && <p className="hint" style={{ margin: '0 0 8px' }}>Guarda aqui os PDF ou as fotos das cotações que recebeste, para ficarem junto do carro.</p>}
+      {q.files.length > 0 && (
+        <div className="scan-files" style={{ marginBottom: 10 }}>
+          {q.files.map((f: any) => (
+            <div key={f.id} className="scan-file">
+              <a href={f.url || '#'} target="_blank" rel="noreferrer" aria-label={`Abrir ${f.name || 'cotação'}`}>
+                {f.type === 'application/pdf' ? <span className="scan-pdf"><i className="ti ti-file-type-pdf" aria-hidden="true"></i></span> : <img src={f.url || ''} alt={f.name || 'Cotação'} />}
+              </a>
+              <span className="scan-file-n">{f.name || (f.type === 'application/pdf' ? 'PDF' : 'Foto')}</span>
+              {(f.mine || q.canPrice) && <button className="scan-file-x" aria-label={`Tirar ${f.name || 'ficheiro'}`} onClick={() => chamar(`/api/v1/os/quote/files/${f.id}`, undefined, 'DELETE')}><i className="ti ti-x" aria-hidden="true"></i></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      <button className="btn-factura" disabled={busy} onClick={() => fileRef.current?.click()}><i className="ti ti-paperclip" aria-hidden="true"></i> Juntar cotação</button>
+    </div>
   )
 }
 
