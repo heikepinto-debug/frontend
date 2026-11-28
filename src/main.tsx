@@ -154,6 +154,24 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload }: { data
     return [nomes + mais, valor].filter(Boolean).join(' · ') || t?.sub || ''
   }
   const FASES: [string, string][] = [['diagnosis', 'Diagnóstico'], ['quote', 'Orçamento'], ['working', 'Em trabalho'], ['qc', 'No QC'], ['ready', 'Prontos']]
+  const carros: any[] = data?.cars || []
+  const marc: any[] | null = data ? (data.bookings ?? null) : null
+  const MAX_COL = 8
+  const [abertas, setAbertas] = useState<Record<string, boolean>>({})
+  const [marcTodas, setMarcTodas] = useState(false)
+  // «Atrasada 3 dias», «Hoje», «Amanhã», «Sex 04/12» — pela data local de quem vê.
+  const quandoMarc = (d: any): { txt: string; tom: string; hora: string } => {
+    if (!d) return { txt: 'Sem data', tom: 'grey', hora: '' }
+    const dt = new Date(d), hoje0 = new Date(); hoje0.setHours(0, 0, 0, 0)
+    const dia0 = new Date(dt); dia0.setHours(0, 0, 0, 0)
+    const dif = Math.round((dia0.getTime() - hoje0.getTime()) / 86400000)
+    const hora = dt.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })
+    if (dif < 0) return { txt: dif === -1 ? 'Ontem' : `Há ${-dif} dias`, tom: 'atraso', hora }
+    if (dif === 0) return { txt: 'Hoje', tom: 'hoje', hora }
+    if (dif === 1) return { txt: 'Amanhã', tom: 'grey', hora }
+    const txt = dt.toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '').replace(',', '')
+    return { txt: txt.charAt(0).toUpperCase() + txt.slice(1), tom: 'grey', hora }
+  }
   return (
     <main className="hoje">
       <header className="hoje-head">
@@ -164,38 +182,85 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload }: { data
       </header>
 
       <div className="hoje-body">
-        <section>
-          <h2 className="sec-title">Precisa de ti</h2>
-          {data && needs.length === 0 && (
-            <div className="hoje-vazio"><i className="ti ti-check" aria-hidden="true"></i> Nada à tua espera neste momento.</div>
-          )}
-          {needs.length > 0 && (
-            <div className="need-list">
+        {needs.length > 0 && (
+          <section>
+            <h2 className="sec-title">Precisa de ti</h2>
+            <div className="need-chips">
               {needs.map(n => (
-                <button key={n.key} className="need-row" onClick={() => abrir(n)}>
+                <button key={n.key} className="need-chip" onClick={() => abrir(n)} title={sub(n) || undefined}>
                   <span className={`need-num t-${NEED_TXT[n.key]?.tom || 'grey'}`}>{n.count}</span>
-                  <span className="need-txt">
-                    <strong>{n.count === 1 ? NEED_TXT[n.key]?.um : NEED_TXT[n.key]?.varios}</strong>
-                    {sub(n) && <span>{sub(n)}</span>}
-                  </span>
-                  <i className="ti ti-chevron-right" aria-hidden="true"></i>
+                  <span className="need-chip-txt">{n.count === 1 ? NEED_TXT[n.key]?.um : NEED_TXT[n.key]?.varios}{n.key === 'collect' && n.total ? <em> · {fmtMT(n.total)}</em> : null}</span>
                 </button>
               ))}
+            </div>
+          </section>
+        )}
+
+        <section>
+          <div className="parque-head">
+            <h2 className="sec-title">No parque{data ? ` · ${data.inShop}` : ''}</h2>
+            <button className="link-btn" onClick={() => onList('all')}>Ver lista completa</button>
+          </div>
+          {data && carros.length === 0 && (
+            <div className="hoje-vazio"><i className="ti ti-car" aria-hidden="true"></i> Não há carros na oficina neste momento.</div>
+          )}
+          {carros.length > 0 && (
+            <div className="parque">
+              {FASES.map(([k, l]) => {
+                const lista = carros.filter(c => c.phase === k)
+                const aberta = abertas[k]
+                const mostra = aberta ? lista : lista.slice(0, MAX_COL)
+                return (
+                  <div key={k} className={`parque-col f-${k} ${lista.length === 0 ? 'vazia' : ''}`}>
+                    <div className="parque-col-head"><span>{l}</span><span className="parque-n">{lista.length}</span></div>
+                    {lista.length === 0 && <div className="parque-nada">—</div>}
+                    {mostra.map(c => (
+                      <button key={c.id} className={`pq-card ${c.mine ? 'meu' : ''}`} onClick={() => onOpenCar(c.id)}>
+                        <span className="pq-top"><strong>{c.plate || 'Sem matrícula'}</strong>{c.stale && <span className="pq-parado" title="Sem movimento">{c.days} d</span>}</span>
+                        <span className="pq-carro">{[c.brand, c.model].filter(Boolean).join(' ') || 'Carro'}</span>
+                        {c.customer && <span className="pq-cli">{c.customer}</span>}
+                        <span className="pq-estado">{c.mine ? 'Trabalho teu · ' : ''}{STATUS_LABEL[c.status] || c.status}</span>
+                      </button>
+                    ))}
+                    {lista.length > MAX_COL && (
+                      <button className="pq-mais" onClick={() => setAbertas({ ...abertas, [k]: !aberta })}>{aberta ? 'Mostrar menos' : `Mostrar mais ${lista.length - MAX_COL}`}</button>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
         </section>
 
-        <section>
-          <h2 className="sec-title">Na oficina agora</h2>
-          <div className="fase-grid">
-            {FASES.map(([k, l]) => (
-              <button key={k} className={`fase-tile ${k === 'ready' ? 'destaque' : ''}`} onClick={() => onList(k)}>
-                <span className="fase-num">{data ? data.pipeline?.[k] ?? 0 : '–'}</span>
-                <span className="fase-lbl">{l}</span>
-              </button>
-            ))}
-          </div>
-        </section>
+        {marc && (
+          <section>
+            <div className="parque-head">
+              <h2 className="sec-title">Marcações</h2>
+              <button className="link-btn" onClick={() => onGo('bookings')}>{marc.length ? 'Ver todas' : 'Nova marcação'}</button>
+            </div>
+            {marc.length === 0 && (
+              <div className="hoje-vazio"><i className="ti ti-calendar-event" aria-hidden="true"></i> Sem marcações por tratar nem para os próximos dias.</div>
+            )}
+            {marc.length > 0 && (
+              <div className="need-list">
+                {marc.slice(0, marcTodas ? 999 : 6).map(m => {
+                  const q = quandoMarc(m.booking_date)
+                  return (
+                    <button key={(m.simple ? 's' : 'f') + m.id} className="need-row marc-row" onClick={() => onGo('bookings')}>
+                      <span className={`marc-quando q-${q.tom}`}>{q.txt}</span>
+                      <span className="need-txt">
+                        <strong>{m.customer || m.phone || 'Cliente por identificar'}</strong>
+                        <span>{[[m.brand, m.model].filter(Boolean).join(' '), m.plate, q.hora].filter(Boolean).join(' · ') || 'Carro por identificar'}</span>
+                      </span>
+                      <i className="ti ti-chevron-right" aria-hidden="true"></i>
+                    </button>
+                  )
+                })}
+                {marc.length > 6 && <button className="need-row pq-mais-row" onClick={() => setMarcTodas(!marcTodas)}>{marcTodas ? 'Mostrar menos' : `Mostrar mais ${marc.length - 6}`}</button>}
+              </div>
+            )}
+          </section>
+        )}
 
         {data?.stale && (porTratar.length > 0 || tratados.length > 0) && (
           <section>
@@ -3520,122 +3585,202 @@ function PPICharacterise({ insp, busy, onBack, onSave }: {
   )
 }
 
+// ── Circuito da inspeção PPI (v112) ───────────────────────────
+// Um ponto de cada vez: responde-se e a app passa sozinha ao seguinte.
+// Tudo o que a oficina exige tem de ter resposta para fechar; um problema
+// pede foto ou nota. O que não chegar ao servidor fica guardado no
+// telemóvel e volta a ser enviado sozinho.
 function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
   const [insp, setInsp] = useState<any>(null)
   const [tree, setTree] = useState<any[]>([])
   const [answers, setAnswers] = useState<Record<string, any>>({})
   const [saving, setSaving] = useState<Record<string, boolean>>({})
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
-  const [stepIdx, setStepIdx] = useState(0)   // secção atual do workflow linear
+  const [stepIdx, setStepIdx] = useState(0)          // secção actual; tree.length = rever e concluir
+  const [openPt, setOpenPt] = useState<string | null>(null)   // ponto aberto
   const [extras, setExtras] = useState<Record<string, any[]>>({})   // fotos adicionais por campo
+  const [pend, setPend] = useState<Record<string, any>>({})   // respostas por enviar (rede falhou)
+  const [fotosPend, setFotosPend] = useState(0)      // fotos por enviar
   const [shareBusy, setShareBusy] = useState(false)
   const [charBusy, setCharBusy] = useState(false)
-  const [showChar, setShowChar] = useState(false)   // mostrar o ecrã de caracterização
+  const [showChar, setShowChar] = useState(false)
+  const [ask, setAsk] = useState<any>(null)
+  const [fechando, setFechando] = useState(false)
   const canShare = useSession(s => s.can)('config:manage')   // só o dono
+  const ansRef = useRef<Record<string, any>>({}); ansRef.current = answers
+  const pendRef = useRef<Record<string, any>>({}); pendRef.current = pend
+  const filaFotos = useRef<{ fieldId: string; pointId: string; file: File }[]>([])
+  const aEnviar = useRef(false)
+  const chavePend = (id: string) => `ppi-pend-${id}`
 
-  const guardarCaracterizacao = async (fuel: string | null, drive: string | null, gear: string | null) => {
-    setCharBusy(true)
-    try {
-      await api(`/api/v1/ppi/${insp.id}/characterise`, { method: 'PUT',
-        body: JSON.stringify({ fuelType: fuel, drivetrain: drive, gearbox: gear }) })
-      const atualizado = { ...insp, fuel_type: fuel, drivetrain: drive, gearbox: gear, characterised_at: new Date().toISOString() }
-      setInsp(atualizado)
-      // A caracterização muda o que se aplica: recarregar o circuito.
-      try {
-        const tpl = await api(`/api/v1/ppi/template?${paramsTemplate(atualizado)}`)
-        setTree(tpl.sections || [])
-        setStepIdx(0)
-      } catch { /* mantém o circuito atual se falhar */ }
-      setShowChar(false)
-    } catch { setMsg({ kind: 'err', text: 'Não foi possível guardar a caracterização.' }) }
-    finally { setCharBusy(false) }
+  const guardaPend = (id: string, p: Record<string, any>) => {
+    setPend(p)
+    try { Object.keys(p).length ? localStorage.setItem(chavePend(id), JSON.stringify(p)) : localStorage.removeItem(chavePend(id)) } catch { /* sem armazenamento: fica só em memória */ }
   }
 
-  const criarLink = async (days: number) => {
-    setShareBusy(true)
-    try {
-      const r = await api(`/api/v1/ppi/${insp.id}/share`, { method: 'POST', body: JSON.stringify({ days }) })
-      const url = `${window.location.origin}/r/${r.token}`
-      setInsp({ ...insp, share_token: r.token, share_expires_at: r.expiresAt })
-      try { await navigator.clipboard.writeText(url); setMsg({ kind: 'ok', text: `Link copiado! Válido ${days} dias.` }) }
-      catch { setMsg({ kind: 'ok', text: url }) }
-    } catch { setMsg({ kind: 'err', text: 'Não foi possível criar o link.' }) }
-    finally { setShareBusy(false) }
+  // ── Estado de cada ponto: o que falta para contar como respondido ──
+  const regras = insp?.rules || { requireStates: true, evidence: 'bad_fair' }
+  const exigeProva: string[] = regras.evidence === 'bad' ? ['mau'] : regras.evidence === 'bad_fair' ? ['mau', 'aceitavel'] : []
+  const cheio = (f: any, A = answers, X = extras) => { const a = A[f.id]; return !!(a && (a.state || (a.number != null && a.number !== '') || (a.text || '').trim() || a.url || a.path)) || (X[f.id] || []).length > 0 }
+  const faltaDoPonto = (p: any, A = answers, X = extras): { kind: 'required' | 'state' | 'evidence'; txt: string } | null => {
+    for (const f of p.fields) {
+      if (f.required && !cheio(f, A, X)) return { kind: 'required', txt: f.field_type === 'photo' ? 'Falta a foto' : `Falta: ${f.label}` }
+      if (regras.requireStates && f.field_type === 'state' && !A[f.id]?.state) return { kind: 'state', txt: 'Por responder' }
+    }
+    const problema = p.fields.some((f: any) => f.field_type === 'state' && exigeProva.includes(A[f.id]?.state))
+    const deProva = p.fields.filter((f: any) => ['photo', 'file', 'text'].includes(f.field_type))
+    if (problema && deProva.length && !deProva.some((f: any) => cheio(f, A, X))) return { kind: 'evidence', txt: 'Falta foto ou nota do problema' }
+    return null
   }
-  const revogar = async () => {
-    if (!confirm('Revogar o link? Quem o tiver deixa de conseguir abrir o relatório.')) return
-    setShareBusy(true)
-    try {
-      await api(`/api/v1/ppi/${insp.id}/share`, { method: 'DELETE' })
-      setInsp({ ...insp, share_token: null, share_expires_at: null })
-      setMsg({ kind: 'ok', text: 'Link revogado.' })
-    } catch { setMsg({ kind: 'err', text: 'Não foi possível revogar.' }) }
-    finally { setShareBusy(false) }
+  const temObrigacao = (p: any) => p.fields.some((f: any) => f.required || (regras.requireStates && f.field_type === 'state'))
+  const faltasDaSeccao = (s: any, A = answers, X = extras) => s.points.filter((p: any) => faltaDoPonto(p, A, X))
+  const primeiraSeccaoComFalta = (t: any[], A: Record<string, any>, X: Record<string, any[]>) => { const i = t.findIndex(s => faltasDaSeccao(s, A, X).length > 0); return i < 0 ? t.length : i }
+
+  const irPara = (si: number, pid?: string | null) => {
+    setStepIdx(si)
+    const sec = tree[si]
+    const alvo = pid !== undefined ? pid : sec ? (faltasDaSeccao(sec)[0]?.id ?? null) : null
+    setOpenPt(alvo)
+    setTimeout(() => {
+      const el = alvo ? document.getElementById(`ppi-pt-${alvo}`) : null
+      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); else window.scrollTo(0, 0)
+      document.querySelector('.ppi-sec.on')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+    }, 60)
   }
 
+  // ── Carregar ────────────────────────────────────────────────
   useEffect(() => {
     api('/api/v1/ppi/start', { method: 'POST', body: JSON.stringify({ jobOrderId: joId, level: 'standard' }) })
       .then(async (i) => {
         // A inspeção primeiro: é dela que vem a caracterização, e é a
-        // caracterização que decide o que o template mostra.
+        // caracterização que decide o que o modelo mostra.
         const full = await api(`/api/v1/ppi/${i.id}`)
         const tpl = await api(`/api/v1/ppi/template?${paramsTemplate(full)}`)
-        setInsp(full)
-        // Primeiro passo do workflow: se ainda não foi caracterizado e não
-        // está concluído, abre o ecrã de caracterização antes do circuito.
-        if (!full.characterised_at && full.status !== 'done') setShowChar(true)
-        setTree(tpl.sections || [])
-        setStepIdx(0)
         const map: Record<string, any> = {}
-        for (const a of (full.answers || [])) if (a.field_id) map[a.field_id] = {
-          state: a.value_state, number: a.value_number, text: a.value_text, url: a.value_url,
-        }
-        setAnswers(map)
+        for (const a of (full.answers || [])) if (a.field_id) map[a.field_id] = { state: a.value_state, number: a.value_number, text: a.value_text, url: a.value_url, path: a.value_path }
+        // O que ficou por enviar da última vez (rede falhou): repõe no ecrã e volta a enviar.
+        let p: Record<string, any> = {}
+        try { p = JSON.parse(localStorage.getItem(chavePend(full.id)) || '{}') || {} } catch { p = {} }
+        for (const [fid, b] of Object.entries<any>(p)) map[fid] = { ...map[fid], state: b.valueState, number: b.valueNumber, text: b.valueText }
         const ex: Record<string, any[]> = {}
         for (const at of (full.attachments || [])) if (at.field_id) (ex[at.field_id] ||= []).push({ id: at.id, url: at.url })
-        setExtras(ex)
+        const t = tpl.sections || []
+        setInsp(full); setTree(t); setAnswers(map); setExtras(ex); setPend(p)
+        if (!full.characterised_at && full.status !== 'done') setShowChar(true)
+        // Retoma onde ficou: a primeira secção com alguma coisa por responder.
+        const R = full.rules || { requireStates: true, evidence: 'bad_fair' }
+        const falta = (s: any) => s.points.some((pt: any) => pt.fields.some((f: any) => {
+          const a = map[f.id], ok = !!(a && (a.state || a.number != null || (a.text || '').trim() || a.url || a.path)) || (ex[f.id] || []).length > 0
+          return (f.required && !ok) || (R.requireStates && f.field_type === 'state' && !a?.state)
+        }))
+        const si = full.status === 'done' ? t.length : (() => { const k = t.findIndex(falta); return k < 0 ? t.length : k })()
+        setStepIdx(si)
+        const sec = t[si]
+        if (sec) setOpenPt((sec.points.find((pt: any) => pt.fields.some((f: any) => { const a = map[f.id]; return (f.required && !(a && (a.url || a.path || a.state || a.number != null || (a.text || '').trim())) && !(ex[f.id] || []).length) || (R.requireStates && f.field_type === 'state' && !a?.state) })) || sec.points[0])?.id ?? null)
       })
-      .catch(e => setMsg({ kind: 'err', text: e?.message || 'Nao foi possivel abrir a inspecao.' }))
+      .catch(e => setMsg({ kind: 'err', text: e?.message || 'Não foi possível abrir a inspeção.' }))
   }, [joId])
 
-  const saveField = async (fieldId: string, pointId: string, patch: any) => {
-    setAnswers(a => ({ ...a, [fieldId]: { ...a[fieldId], ...patch } }))
-    setSaving(s => ({ ...s, [fieldId]: true }))
+  // ── Guardar uma resposta (com reenvio automático) ───────────
+  const enviar = async (fieldId: string, body: any): Promise<boolean> => {
     try {
-      const cur = { ...(answers[fieldId] || {}), ...patch }
-      await api(`/api/v1/ppi/${insp.id}/answer`, { method: 'PUT', body: JSON.stringify({
-        fieldId, pointId,
-        valueState: cur.state ?? null,
-        valueNumber: cur.number != null && cur.number !== '' ? Number(cur.number) : null,
-        valueText: cur.text ?? null,
-      }) })
-    } catch { setMsg({ kind: 'err', text: 'Uma resposta nao guardou. Verifica a ligacao.' }) }
-    finally { setSaving(s => ({ ...s, [fieldId]: false })) }
+      await api(`/api/v1/ppi/${insp.id}/answer`, { method: 'PUT', body: JSON.stringify(body) })
+      if (pendRef.current[fieldId]) { const p = { ...pendRef.current }; delete p[fieldId]; pendRef.current = p; guardaPend(insp.id, p) }
+      return true
+    } catch (e: any) {
+      // Erro do servidor que repetir não resolve: avisa e não insiste.
+      if (e?.status && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
+        if (pendRef.current[fieldId]) { const p = { ...pendRef.current }; delete p[fieldId]; pendRef.current = p; guardaPend(insp.id, p) }
+        setMsg({ kind: 'err', text: e?.message || 'Uma resposta não foi aceite.' })
+        return false
+      }
+      const p = { ...pendRef.current, [fieldId]: body }; pendRef.current = p; guardaPend(insp.id, p)
+      return false
+    }
   }
 
-  const attach = async (fieldId: string, pointId: string, file: File) => {
+  const saveField = async (fieldId: string, pointId: string, patch: any) => {
+    const cur = { ...(ansRef.current[fieldId] || {}), ...patch }
+    const novo = { ...ansRef.current, [fieldId]: cur }
+    ansRef.current = novo; setAnswers(novo)
     setSaving(s => ({ ...s, [fieldId]: true }))
+    await enviar(fieldId, {
+      fieldId, pointId,
+      valueState: cur.state ?? null,
+      valueNumber: cur.number != null && cur.number !== '' && !isNaN(Number(cur.number)) ? Number(cur.number) : null,
+      valueText: cur.text ?? null,
+    })
+    setSaving(s => ({ ...s, [fieldId]: false }))
+  }
+
+  // Depois de responder: se o ponto ficou completo, passa ao seguinte por responder.
+  const avancaSeCompleto = (pt: any) => {
+    const sec = tree[stepIdx]; if (!sec) return
+    if (faltaDoPonto(pt, ansRef.current, extrasRef.current)) return
+    const i = sec.points.findIndex((p: any) => p.id === pt.id)
+    const resto = [...sec.points.slice(i + 1), ...sec.points.slice(0, i)]
+    const prox = resto.find((p: any) => faltaDoPonto(p, ansRef.current, extrasRef.current))
+    setTimeout(() => {
+      setOpenPt(prox ? prox.id : null)
+      if (prox) setTimeout(() => document.getElementById(`ppi-pt-${prox.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60)
+    }, 320)
+  }
+  const extrasRef = useRef<Record<string, any[]>>({}); extrasRef.current = extras
+
+  // ── Fotos: mais leves, e voltam a tentar se a rede falhar ───
+  const subirFoto = async (fieldId: string, pointId: string, file: File): Promise<boolean> => {
     try {
-      const pre = await api(`/api/v1/ppi/${insp.id}/attach/presign`, { method: 'POST',
-        body: JSON.stringify({ fieldId, contentType: file.type || 'application/octet-stream' }) })
-      await fetch(pre.uploadUrl, { method: 'PUT', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file })
-      const jaTemPrincipal = !!answers[fieldId]?.url
-      if (!jaTemPrincipal) {
-        // Primeira foto do campo: fica como principal (compatível com o que já existe).
-        await api(`/api/v1/ppi/${insp.id}/answer`, { method: 'PUT',
-          body: JSON.stringify({ fieldId, pointId, valuePath: pre.path }) })
+      const corpo: Blob = file.type.startsWith('image/') ? await compressImage(file) : file
+      const tipo = corpo.type || file.type || 'application/octet-stream'
+      const pre = await api(`/api/v1/ppi/${insp.id}/attach/presign`, { method: 'POST', body: JSON.stringify({ fieldId, contentType: tipo }) })
+      const up = await fetch(pre.uploadUrl, { method: 'PUT', headers: { 'Content-Type': tipo }, body: corpo })
+      if (!up.ok) throw new Error('upload')
+      if (!ansRef.current[fieldId]?.url && !ansRef.current[fieldId]?.path) {
+        // Primeira foto do campo: fica como principal.
+        await api(`/api/v1/ppi/${insp.id}/answer`, { method: 'PUT', body: JSON.stringify({
+          fieldId, pointId, valuePath: pre.path,
+          valueState: ansRef.current[fieldId]?.state ?? null, valueText: ansRef.current[fieldId]?.text ?? null,
+          valueNumber: ansRef.current[fieldId]?.number != null && ansRef.current[fieldId]?.number !== '' ? Number(ansRef.current[fieldId].number) : null }) })
         const full = await api(`/api/v1/ppi/${insp.id}`)
         const a = (full.answers || []).find((x: any) => x.field_id === fieldId)
-        setAnswers(prev => ({ ...prev, [fieldId]: { ...prev[fieldId], url: a?.value_url } }))
+        const novo = { ...ansRef.current, [fieldId]: { ...ansRef.current[fieldId], url: a?.value_url || URL.createObjectURL(corpo), path: pre.path } }
+        ansRef.current = novo; setAnswers(novo)
       } else {
-        // Já há uma: esta entra como foto adicional do mesmo item.
-        const att = await api(`/api/v1/ppi/${insp.id}/attachments`, { method: 'POST',
-          body: JSON.stringify({ fieldId, pointId, path: pre.path }) })
-        setExtras(prev => ({ ...prev, [fieldId]: [...(prev[fieldId] || []), { id: att.id, url: att.url }] }))
+        const att = await api(`/api/v1/ppi/${insp.id}/attachments`, { method: 'POST', body: JSON.stringify({ fieldId, pointId, path: pre.path }) })
+        const nx = { ...extrasRef.current, [fieldId]: [...(extrasRef.current[fieldId] || []), { id: att.id, url: att.url }] }
+        extrasRef.current = nx; setExtras(nx)
       }
-    } catch { setMsg({ kind: 'err', text: 'O anexo nao subiu.' }) }
-    finally { setSaving(s => ({ ...s, [fieldId]: false })) }
+      return true
+    } catch { return false }
   }
+  const attach = async (pt: any, fieldId: string, file: File) => {
+    setSaving(s => ({ ...s, [fieldId]: true }))
+    const ok = await subirFoto(fieldId, pt.id, file)
+    setSaving(s => ({ ...s, [fieldId]: false }))
+    if (ok) { if (!pt.fields.some((f: any) => f.field_type === 'state')) avancaSeCompleto(pt) }
+    else { filaFotos.current.push({ fieldId, pointId: pt.id, file }); setFotosPend(filaFotos.current.length) }
+  }
+
+  const reenviar = async () => {
+    if (aEnviar.current || !insp) return
+    aEnviar.current = true
+    try {
+      for (const [fid, body] of Object.entries<any>({ ...pendRef.current })) { if (!(await enviar(fid, body))) break }
+      while (filaFotos.current.length) {
+        const f = filaFotos.current[0]
+        if (!(await subirFoto(f.fieldId, f.pointId, f.file))) break
+        filaFotos.current.shift(); setFotosPend(filaFotos.current.length)
+      }
+    } finally { aEnviar.current = false }
+  }
+  const porEnviar = Object.keys(pend).length + fotosPend
+  useEffect(() => {
+    if (!insp || porEnviar === 0) return
+    const t = setInterval(reenviar, 8000)
+    window.addEventListener('online', reenviar)
+    return () => { clearInterval(t); window.removeEventListener('online', reenviar) }
+  }, [insp?.id, porEnviar])
+  useEffect(() => { if (insp && Object.keys(pendRef.current).length) reenviar() }, [insp?.id])
 
   const removerExtra = async (fieldId: string, attId: string) => {
     try {
@@ -3644,55 +3789,109 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
     } catch { setMsg({ kind: 'err', text: 'Não foi possível remover a foto.' }) }
   }
 
+  const guardarCaracterizacao = async (fuel: string | null, drive: string | null, gear: string | null) => {
+    setCharBusy(true)
+    try {
+      await api(`/api/v1/ppi/${insp.id}/characterise`, { method: 'PUT', body: JSON.stringify({ fuelType: fuel, drivetrain: drive, gearbox: gear }) })
+      const atualizado = { ...insp, fuel_type: fuel, drivetrain: drive, gearbox: gear, characterised_at: new Date().toISOString() }
+      setInsp(atualizado)
+      // A caracterização muda o que se aplica: recarregar o circuito.
+      try {
+        const tpl = await api(`/api/v1/ppi/template?${paramsTemplate(atualizado)}`)
+        const t = tpl.sections || []
+        setTree(t)
+        const si = primeiraSeccaoComFalta(t, ansRef.current, extrasRef.current)
+        setStepIdx(si); setOpenPt(t[si] ? (faltasDaSeccao(t[si])[0]?.id ?? t[si].points[0]?.id ?? null) : null)
+      } catch { /* mantém o circuito actual se falhar */ }
+      setShowChar(false); window.scrollTo(0, 0)
+    } catch { setMsg({ kind: 'err', text: 'Não foi possível guardar a caracterização.' }) }
+    finally { setCharBusy(false) }
+  }
+
+  const linkActivo = !!(insp?.share_token && insp?.share_expires_at && new Date(insp.share_expires_at) > new Date())
+  const copiarLink = () => {
+    const url = `${window.location.origin}/r/${insp.share_token}`
+    navigator.clipboard?.writeText(url).then(() => setMsg({ kind: 'ok', text: 'Link copiado.' })).catch(() => setMsg({ kind: 'ok', text: url }))
+  }
+  const criarLink = async (days: number) => {
+    setShareBusy(true)
+    try {
+      const r = await api(`/api/v1/ppi/${insp.id}/share`, { method: 'POST', body: JSON.stringify({ days }) })
+      const url = `${window.location.origin}/r/${r.token}`
+      setInsp({ ...insp, share_token: r.token, share_expires_at: r.expiresAt })
+      try { await navigator.clipboard.writeText(url); setMsg({ kind: 'ok', text: `Link copiado. Válido ${days} dias.` }) }
+      catch { setMsg({ kind: 'ok', text: url }) }
+    } catch { setMsg({ kind: 'err', text: 'Não foi possível criar o link.' }) }
+    finally { setShareBusy(false) }
+  }
+  const revogar = async () => {
+    setAsk(null); setShareBusy(true)
+    try {
+      await api(`/api/v1/ppi/${insp.id}/share`, { method: 'DELETE' })
+      setInsp({ ...insp, share_token: null, share_expires_at: null })
+      setMsg({ kind: 'ok', text: 'Link revogado.' })
+    } catch { setMsg({ kind: 'err', text: 'Não foi possível revogar.' }) }
+    finally { setShareBusy(false) }
+  }
+
+  const concluir = async () => {
+    setFechando(true)
+    try {
+      await api(`/api/v1/ppi/${insp.id}/done`, { method: 'POST' })
+      setInsp({ ...insp, status: 'done' })
+      setMsg({ kind: 'ok', text: 'Inspeção concluída. Está tudo guardado.' }); window.scrollTo(0, 0)
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Ainda faltam itens para fechar a inspeção.' }) }
+    finally { setFechando(false) }
+  }
+
   const STATES = [
-    { v: 'bom', label: 'Bom', cls: 'bom' }, { v: 'aceitavel', label: 'Aceitavel', cls: 'acc' },
+    { v: 'bom', label: 'Bom', cls: 'bom' }, { v: 'aceitavel', label: 'Aceitável', cls: 'acc' },
     { v: 'mau', label: 'Mau', cls: 'mau' }, { v: 'na', label: 'N.A.', cls: 'na' },
   ]
 
   if (!insp) return (
-    <main className="reception"><div className="rec-top"><button className="btn-ghost btn-sm" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Voltar</button><h2 style={{ margin: 0, fontSize: 18 }}>PPI</h2><span /></div>
-      {msg ? <Banner msg={msg} onClose={() => setMsg(null)} /> : <p className="hint" style={{ marginTop: 20 }}>A abrir inspecao...</p>}</main>
+    <main className="reception"><div className="rec-top"><button className="btn-ghost btn-sm" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Voltar</button><h2 style={{ margin: 0, fontSize: 18 }}>Inspeção PPI</h2><span /></div>
+      {msg ? <Banner msg={msg} onClose={() => setMsg(null)} /> : <p className="hint" style={{ marginTop: 20 }}>A abrir a inspeção…</p>}</main>
   )
 
-  // Passo 1 do workflow: caracterização do veículo.
-  if (showChar) return (
-    <PPICharacterise insp={insp} busy={charBusy} onBack={onBack}
-      onSave={guardarCaracterizacao} />
-  )
+  // Passo 1: caracterização do veículo.
+  if (showChar) return <PPICharacterise insp={insp} busy={charBusy} onBack={onBack} onSave={guardarCaracterizacao} />
 
-  // Obrigatórios por preencher — o template já vem filtrado pelo
-  // nível e pela caracterização, logo isto é exatamente o que se exige.
-  const preenchido = (f: any) => { const a = answers[f.id]; return !!(a && (a.state || a.number != null || a.text || a.url)) }
-  const faltamObrig = tree.flatMap((sec: any, si: number) =>
-    sec.points.flatMap((p: any) =>
-      p.fields.filter((f: any) => f.required && !preenchido(f))
-        .map((f: any) => ({ sec: sec.name, ponto: p.name, idx: si }))))
+  const obrigados = tree.flatMap((s: any) => s.points.filter(temObrigacao))
+  const feitos = obrigados.filter((p: any) => !faltaDoPonto(p)).length
+  const todasFaltas = tree.flatMap((s: any, si: number) => faltasDaSeccao(s).map((p: any) => ({ si, sec: s.name, p, f: faltaDoPonto(p)! })))
+  const sec = tree[stepIdx]
+  const faltasSec = sec ? faltasDaSeccao(sec) : []
+  const concluida = insp.status === 'done'
 
-  const done = tree.reduce((n, s) => n + s.points.reduce((m: number, p: any) =>
-    m + p.fields.filter((f: any) => { const a = answers[f.id]; return a && (a.state || a.number != null || a.text || a.url) }).length, 0), 0)
-  const total = tree.reduce((n, s) => n + s.points.reduce((m: number, p: any) => m + p.fields.length, 0), 0)
+  // Resumo de um ponto fechado: o estado dado, a foto, ou o que falta.
+  const resumo = (p: any): { txt: string; cls: string } => {
+    const falta = faltaDoPonto(p)
+    const st = p.fields.map((f: any) => f.field_type === 'state' ? answers[f.id]?.state : null).filter(Boolean)
+    const pior = ['mau', 'aceitavel', 'bom', 'na'].find(v => st.includes(v))
+    if (falta && falta.kind !== 'evidence') return { txt: falta.txt, cls: 'falta' }
+    if (falta) return { txt: falta.txt, cls: 'prova' }
+    if (pior) return { txt: STATES.find(s => s.v === pior)!.label, cls: STATES.find(s => s.v === pior)!.cls }
+    if (p.fields.some((f: any) => cheio(f))) return { txt: 'Preenchido', cls: 'bom' }
+    return { txt: 'Opcional', cls: 'opc' }
+  }
 
   return (
-    <main className="reception">
+    <main className="reception ppi-circ">
       <div className="rec-top" style={{ marginBottom: 12 }}>
         <button className="btn-ghost btn-sm" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Voltar</button>
-        <h2 style={{ margin: 0, fontSize: 18 }}>Inspecao PPI</h2><span />
+        <h2 style={{ margin: 0, fontSize: 18 }}>Inspeção PPI</h2><span />
       </div>
       {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
 
       <div className="ppi-head">
         <div>
-          <div className="ppi-veh">{insp.plate} - {insp.brand} {insp.model}</div>
-          <div className="ppi-cust">{insp.customer_name} - {insp.jo_number}</div>
+          <div className="ppi-veh">{insp.plate} · {insp.brand} {insp.model}</div>
+          <div className="ppi-cust">{insp.customer_name} · {insp.jo_number}</div>
         </div>
         <div className="ppi-level">
-          {/* O nível fixa-se na entrada — é uma decisão comercial (o cliente
-              pagou um nível). Mudar a meio abriria divergência entre o cobrado
-              e o feito, e fraude ao ligar ao orçamento. Mostra-se, não se muda.
-              O upgrade formal (com nova cobrança) fica para a Fase 5. */}
-          <span className="ppi-level-fixed">
-            {insp.level === 'basic' ? 'PPI Básico' : insp.level === 'standard' ? 'PPI Standard' : 'PPI Premium'}
-          </span>
+          {/* O nível fixa-se na entrada — é uma decisão comercial (o cliente pagou um nível). */}
+          <span className="ppi-level-fixed">{insp.level === 'basic' ? 'PPI Básico' : insp.level === 'standard' ? 'PPI Standard' : 'PPI Premium'}</span>
         </div>
       </div>
       {insp.characterised_at && (insp.fuel_type || insp.drivetrain) && (
@@ -3700,243 +3899,235 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
           {insp.fuel_type && <span className="char-chip">{insp.fuel_type === 'gasolina' ? 'Gasolina' : insp.fuel_type === 'diesel' ? 'Diesel' : insp.fuel_type === 'hibrido' ? 'Híbrido' : 'Elétrico'}</span>}
           {insp.drivetrain && <span className="char-chip">{insp.drivetrain === '2wd' ? '2WD' : insp.drivetrain === '4x4_desligavel' ? '4x4 desligável' : insp.drivetrain === '4x4_permanente' ? '4x4 permanente' : '4x4'}</span>}
           {insp.gearbox && <span className="char-chip">{insp.gearbox === 'manual' ? 'Manual' : 'Automática'}</span>}
-          {insp.status !== 'done' && <button className="char-edit" onClick={() => setShowChar(true)}>Editar</button>}
+          {!concluida && <button className="char-edit" onClick={() => setShowChar(true)}>Editar</button>}
         </div>
       )}
-      <div className="ppi-progress"><div className="ppi-progress-bar" style={{ width: total ? `${Math.round(done / total * 100)}%` : '0%' }} /></div>
-      <p className="hint" style={{ marginBottom: 14 }}>{done} de {total} campos preenchidos. Guarda-se sozinho a medida que preenches.</p>
+      <div className="ppi-progress"><div className="ppi-progress-bar" style={{ width: obrigados.length ? `${Math.round(feitos / obrigados.length * 100)}%` : '0%' }} /></div>
+      <p className="hint ppi-prog-txt">{feitos} de {obrigados.length} pontos respondidos · guarda-se sozinho</p>
 
-      {/* Inspeção concluída: ações à cabeça, para não ter de rolar até ao fim. */}
-      {insp.status === 'done' && (
+      {porEnviar > 0 && (
+        <div className="ppi-pend" role="status">
+          <i className="ti ti-cloud-off" aria-hidden="true"></i>
+          <span>{porEnviar === 1 ? '1 resposta por enviar' : `${porEnviar} respostas por enviar`} — sem rede. Fica guardado neste telemóvel e a app volta a tentar sozinha.</span>
+          <button className="link-btn" onClick={reenviar}>Tentar agora</button>
+        </div>
+      )}
+
+      {concluida && (
         <div className="ppi-done-bar">
           <div className="ppi-done-label"><i className="ti ti-circle-check" aria-hidden="true"></i> Inspeção concluída</div>
           <div className="ppi-done-actions">
-            {canShare && insp.share_token && insp.share_expires_at && new Date(insp.share_expires_at) > new Date() && (
-              <button className="btn-ghost btn-sm" onClick={() => {
-                const url = `${window.location.origin}/r/${insp.share_token}`
-                navigator.clipboard?.writeText(url).then(() => setMsg({ kind: 'ok', text: 'Link copiado.' })).catch(() => setMsg({ kind: 'ok', text: url }))
-              }}><i className="ti ti-copy" aria-hidden="true"></i> Copiar link</button>
-            )}
-            {canShare && !(insp.share_token && insp.share_expires_at && new Date(insp.share_expires_at) > new Date()) && (
-              <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-link" aria-hidden="true"></i> Criar link</button>
-            )}
+            {canShare && linkActivo && <button className="btn-ghost btn-sm" onClick={copiarLink}><i className="ti ti-copy" aria-hidden="true"></i> Copiar link</button>}
+            {canShare && !linkActivo && <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-link" aria-hidden="true"></i> Criar link</button>}
           </div>
         </div>
       )}
 
-      {/* ── Workflow linear: uma secção por ecrã ────────────── */}
-      {stepIdx < tree.length ? (
+      {/* Secções: toca para saltar para qualquer uma */}
+      <div className="ppi-secs" role="tablist" aria-label="Secções da inspeção">
+        {tree.map((s: any, i: number) => {
+          const n = faltasDaSeccao(s).length
+          return (
+            <button key={s.id} role="tab" aria-selected={i === stepIdx} className={`ppi-sec ${i === stepIdx ? 'on' : ''} ${n === 0 ? 'ok' : ''}`} onClick={() => irPara(i)}>
+              {n === 0 ? <i className="ti ti-check" aria-hidden="true"></i> : <span className="ppi-sec-n">{n}</span>}
+              {s.name}
+            </button>
+          )
+        })}
+        <button role="tab" aria-selected={stepIdx >= tree.length} className={`ppi-sec fim ${stepIdx >= tree.length ? 'on' : ''}`} onClick={() => irPara(tree.length, null)}>
+          <i className="ti ti-flag" aria-hidden="true"></i> Concluir
+        </button>
+      </div>
+
+      {sec ? (
         <>
-          <div className="wf-step">
-            <span className="wf-step-num">Passo {stepIdx + 2}</span>
-            {tree[stepIdx]?.name}
-            <span className="wf-step-of">secção {stepIdx + 1} de {tree.length}</span>
+          <div className="ppi-sec-head">
+            <h3>{sec.name}</h3>
+            <span>Secção {stepIdx + 1} de {tree.length}</span>
           </div>
 
-          <div className="wf-screen">
-            {(tree[stepIdx]?.points || []).map((pt: any) => (
-              <div key={pt.id} className="ppi-point">
-                <div className="ppi-point-name">{pt.name}</div>
-                {pt.hint && (
-                  <div className="ppi-hint">
-                    <i className="ti ti-bulb" aria-hidden="true"></i>
-                    <span>{pt.hint}</span>
-                  </div>
-                )}
-                {pt.fields.map((f: any) => {
-                  const a = answers[f.id] || {}
-                  const busy = saving[f.id]
-                  return (
-                    <div key={f.id} className="ppi-field">
-                      <label className="ppi-field-label">{f.label}{f.unit ? ` (${f.unit})` : ''}
-                        {f.required && <span className="ppi-req">obrigatória</span>}
-                        {busy && <span className="ppi-saving">a guardar...</span>}</label>
-                      {f.hint && <div className="ppi-field-hint">{f.hint}</div>}
-                      {f.field_type === 'state' && (
-                        <div className="ppi-states">
-                          {STATES.map(st => (
-                            <button key={st.v} className={`ppi-state ${st.cls} ${a.state === st.v ? 'on' : ''}`}
-                              onClick={() => saveField(f.id, pt.id, { state: st.v })}>{st.label}</button>
-                          ))}
-                        </div>
-                      )}
-                      {f.field_type === 'number' && (
-                        <input type="number" inputMode="decimal" defaultValue={a.number ?? ''} placeholder={f.unit || 'valor'}
-                          onBlur={e => saveField(f.id, pt.id, { number: e.target.value })} />
-                      )}
-                      {f.field_type === 'text' && (
-                        <textarea rows={2} defaultValue={a.text ?? ''} placeholder="nota..."
-                          onBlur={e => saveField(f.id, pt.id, { text: e.target.value })} />
-                      )}
-                      {(f.field_type === 'photo' || f.field_type === 'file') && (
-                        <div className="ppi-attach">
-                          <div className="ppi-gallery">
-                            {a.url && (
-                              <div className="ppi-thumb">
-                                <a href={a.url} target="_blank" rel="noreferrer">
-                                  {f.field_type === 'photo'
-                                    ? <img src={a.url} alt="" />
-                                    : <span className="ppi-thumb-file"><i className="ti ti-file" aria-hidden="true"></i></span>}
-                                </a>
+          <div className="ppi-pts">
+            {sec.points.map((pt: any) => {
+              const aberto = openPt === pt.id
+              const r = resumo(pt)
+              const falta = faltaDoPonto(pt)
+              return (
+                <div key={pt.id} id={`ppi-pt-${pt.id}`} className={`ppi-pt ${aberto ? 'aberto' : ''} r-${r.cls}`}>
+                  <button className="ppi-pt-head" aria-expanded={aberto} onClick={() => setOpenPt(aberto ? null : pt.id)}>
+                    <span className="ppi-pt-name">{pt.name}</span>
+                    <span className={`ppi-pt-chip c-${r.cls}`}>{r.txt}</span>
+                    <i className={`ti ${aberto ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+                  </button>
+                  {aberto && (
+                    <div className="ppi-pt-body">
+                      {pt.hint && <div className="ppi-hint"><i className="ti ti-bulb" aria-hidden="true"></i><span>{pt.hint}</span></div>}
+                      {pt.fields.map((f: any) => {
+                        const a = answers[f.id] || {}
+                        const busy = saving[f.id]
+                        return (
+                          <div key={f.id} className="ppi-field">
+                            <label className="ppi-field-label">{f.label}{f.unit ? ` (${f.unit})` : ''}
+                              {f.required && <span className="ppi-req">obrigatória</span>}
+                              {busy && <span className="ppi-saving">{f.field_type === 'photo' || f.field_type === 'file' ? 'a enviar…' : 'a guardar…'}</span>}
+                              {!busy && pend[f.id] && <span className="ppi-saving off">por enviar</span>}</label>
+                            {f.hint && <div className="ppi-field-hint">{f.hint}</div>}
+                            {f.field_type === 'state' && (
+                              <div className="ppi-states">
+                                {STATES.map(st => (
+                                  <button key={st.v} className={`ppi-state ${st.cls} ${a.state === st.v ? 'on' : ''}`} aria-pressed={a.state === st.v}
+                                    onClick={() => { saveField(f.id, pt.id, { state: st.v }); avancaSeCompleto(pt) }}>{st.label}</button>
+                                ))}
                               </div>
                             )}
-                            {(extras[f.id] || []).map((ex: any) => (
-                              <div key={ex.id} className="ppi-thumb">
-                                <a href={ex.url} target="_blank" rel="noreferrer">
-                                  {f.field_type === 'photo'
-                                    ? <img src={ex.url} alt="" />
-                                    : <span className="ppi-thumb-file"><i className="ti ti-file" aria-hidden="true"></i></span>}
-                                </a>
-                                <button className="ppi-thumb-x" title="Remover" onClick={() => removerExtra(f.id, ex.id)}>
-                                  <i className="ti ti-x" aria-hidden="true"></i>
-                                </button>
+                            {f.field_type === 'number' && (
+                              <input type="number" inputMode="decimal" defaultValue={a.number ?? ''} placeholder={f.unit || 'valor'}
+                                onBlur={e => { if (String(a.number ?? '') !== e.target.value) saveField(f.id, pt.id, { number: e.target.value }) }} />
+                            )}
+                            {f.field_type === 'text' && (
+                              <textarea rows={2} defaultValue={a.text ?? ''} placeholder="Escreve aqui…"
+                                onBlur={e => { if ((a.text ?? '') !== e.target.value) saveField(f.id, pt.id, { text: e.target.value }) }} />
+                            )}
+                            {(f.field_type === 'photo' || f.field_type === 'file') && (
+                              <div className="ppi-attach">
+                                <div className="ppi-gallery">
+                                  {a.url && (
+                                    <div className="ppi-thumb">
+                                      <a href={a.url} target="_blank" rel="noreferrer">
+                                        {f.field_type === 'photo' ? <img src={a.url} alt="" /> : <span className="ppi-thumb-file"><i className="ti ti-file" aria-hidden="true"></i></span>}
+                                      </a>
+                                    </div>
+                                  )}
+                                  {(extras[f.id] || []).map((ex: any) => (
+                                    <div key={ex.id} className="ppi-thumb">
+                                      <a href={ex.url} target="_blank" rel="noreferrer">
+                                        {f.field_type === 'photo' ? <img src={ex.url} alt="" /> : <span className="ppi-thumb-file"><i className="ti ti-file" aria-hidden="true"></i></span>}
+                                      </a>
+                                      <button className="ppi-thumb-x" aria-label="Remover foto" onClick={() => removerExtra(f.id, ex.id)}><i className="ti ti-x" aria-hidden="true"></i></button>
+                                    </div>
+                                  ))}
+                                  <label className="ppi-add-photo">
+                                    <i className={`ti ${f.field_type === 'photo' ? 'ti-camera-plus' : 'ti-file-upload'}`} aria-hidden="true"></i>
+                                    <span>{(a.url || (extras[f.id] || []).length) ? 'Mais' : (f.field_type === 'photo' ? 'Foto' : 'Ficheiro')}</span>
+                                    <input type="file" accept={f.field_type === 'photo' ? 'image/*' : 'application/pdf,image/*'} {...(f.field_type === 'photo' ? { capture: 'environment' } : {})} style={{ display: 'none' }}
+                                      onChange={e => { const file = e.target.files?.[0]; if (file) attach(pt, f.id, file); e.target.value = '' }} />
+                                  </label>
+                                </div>
                               </div>
-                            ))}
-                            <label className="ppi-add-photo">
-                              <i className={`ti ${f.field_type === 'photo' ? 'ti-camera-plus' : 'ti-file-upload'}`} aria-hidden="true"></i>
-                              <span>{(a.url || (extras[f.id] || []).length) ? 'Mais' : (f.field_type === 'photo' ? 'Foto' : 'Ficheiro')}</span>
-                              <input type="file" accept={f.field_type === 'photo' ? 'image/*' : 'application/pdf,image/*'} {...(f.field_type === 'photo' ? { capture: 'environment' } : {})} style={{ display: 'none' }}
-                                onChange={e => { const file = e.target.files?.[0]; if (file) attach(f.id, pt.id, file); e.target.value = '' }} />
-                            </label>
+                            )}
                           </div>
-                        </div>
+                        )
+                      })}
+                      {falta?.kind === 'evidence' && (
+                        <div className="ppi-prova" role="status"><i className="ti ti-camera" aria-hidden="true"></i> Marcaste um problema: junta uma foto ou escreve uma nota. É o que o cliente vê no relatório.</div>
                       )}
+                      <button className="btn-ghost ppi-pt-next" onClick={() => {
+                        const i = sec.points.findIndex((p: any) => p.id === pt.id), prox = sec.points[i + 1]
+                        setOpenPt(prox ? prox.id : null)
+                        if (prox) setTimeout(() => document.getElementById(`ppi-pt-${prox.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60)
+                      }}>{sec.points[sec.points.length - 1].id === pt.id ? 'Fechar ponto' : 'Ponto seguinte'} <i className="ti ti-arrow-down" aria-hidden="true"></i></button>
                     </div>
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-
-          <div className="wf-nav">
-            <button className="btn-ghost" onClick={() => stepIdx === 0 ? (insp.status === 'done' ? onBack() : setShowChar(true)) : setStepIdx(stepIdx - 1)}>
-              <i className="ti ti-arrow-left" aria-hidden="true"></i> Anterior
-            </button>
-            <button className="btn-primary" onClick={() => { setStepIdx(stepIdx + 1); window.scrollTo(0, 0) }}>
-              {stepIdx === tree.length - 1 ? 'Rever e concluir' : 'Seguinte'} <i className="ti ti-arrow-right" aria-hidden="true"></i>
-            </button>
-          </div>
-
-          {/* Saltar para outra secção já visitada */}
-          <div className="wf-jump">
-            {tree.map((s: any, i: number) => {
-              const feitos = s.points.reduce((m: number, p: any) => m + p.fields.filter((f: any) => { const a = answers[f.id]; return a && (a.state || a.number != null || a.text || a.url) }).length, 0)
-              const totalSec = s.points.reduce((m: number, p: any) => m + p.fields.length, 0)
-              return (
-                <button key={s.id} className={`wf-dot ${i === stepIdx ? 'on' : ''} ${feitos > 0 && feitos >= totalSec ? 'full' : feitos > 0 ? 'part' : ''}`}
-                  title={s.name} onClick={() => { setStepIdx(i); window.scrollTo(0, 0) }}>{i + 1}</button>
+                  )}
+                </div>
               )
             })}
+          </div>
+
+          <div className="next-bar ppi-bar">
+            <div className="ppi-bar-in">
+              <button className="btn-next fraco ppi-bar-back" aria-label="Secção anterior" disabled={stepIdx === 0} onClick={() => irPara(stepIdx - 1)}><i className="ti ti-arrow-left" aria-hidden="true"></i></button>
+              <div className="next-txt">
+                <small>{sec.name}</small>
+                {faltasSec.length === 0 ? 'Secção completa' : faltasSec.length === 1 ? 'Falta 1 ponto' : `Faltam ${faltasSec.length} pontos`}
+              </div>
+              {faltasSec.length > 0 && openPt !== faltasSec[0].id
+                ? <button className="btn-next" onClick={() => irPara(stepIdx, faltasSec[0].id)}>Ir ao que falta</button>
+                : <button className={`btn-next ${faltasSec.length > 0 ? 'fraco' : ''}`} onClick={() => irPara(stepIdx + 1)}>{stepIdx === tree.length - 1 ? 'Concluir' : 'Seguinte'} <i className="ti ti-arrow-right" aria-hidden="true"></i></button>}
+            </div>
           </div>
         </>
       ) : (
         <>
-          {/* ── Ecrã final: rever e concluir ─────────────────── */}
-          <div className="wf-step"><span className="wf-step-num">Último passo</span> Rever e concluir</div>
-          {(insp.fuel_type || insp.drivetrain) && (
-            <p className="hint" style={{ marginTop: -8, marginBottom: 12 }}>
-              O circuito mostra só o que se aplica a este carro
-              {insp.drivetrain === '2wd' ? ' (2WD — a secção de tração 4x4 não aparece)'
-                : insp.drivetrain === '4x4_permanente' ? ' (4x4 permanente — o dinamómetro não aparece)'
-                : insp.fuel_type === 'eletrico' ? ' (elétrico — os pontos de combustão não aparecem)' : ''}.
-            </p>
+          <div className="ppi-sec-head"><h3>Rever e concluir</h3><span>Último passo</span></div>
+
+          {todasFaltas.length > 0 && !concluida && (
+            <div className="warn-box" style={{ marginBottom: 12 }}>
+              <div className="warn-box-head"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {todasFaltas.length === 1 ? 'Falta 1 ponto' : `Faltam ${todasFaltas.length} pontos`} para fechar a inspeção</div>
+              <div className="falta-list">
+                {todasFaltas.slice(0, 8).map((x: any) => (
+                  <button key={x.p.id} className="falta-item" onClick={() => irPara(x.si, x.p.id)}>
+                    <i className={`ti ${x.f.kind === 'state' ? 'ti-circle-dashed' : 'ti-camera'}`} aria-hidden="true"></i> {x.p.name}
+                    <span className="falta-sec">{x.f.kind === 'evidence' ? 'foto ou nota' : x.sec}</span>
+                  </button>
+                ))}
+              </div>
+              {todasFaltas.length > 8 && <p style={{ marginTop: 8 }}>…e mais {todasFaltas.length - 8}. Toca numa secção abaixo para continuar.</p>}
+            </div>
           )}
 
-          <div className="wf-review">
+          <div className="ppi-rev">
             {tree.map((s: any, i: number) => {
-              const feitos = s.points.reduce((m: number, p: any) => m + p.fields.filter((f: any) => { const a = answers[f.id]; return a && (a.state || a.number != null || a.text || a.url) }).length, 0)
-              const totalSec = s.points.reduce((m: number, p: any) => m + p.fields.length, 0)
-              const completa = totalSec > 0 && feitos >= totalSec
+              const n = faltasDaSeccao(s).length
+              const prob = s.points.filter((p: any) => p.fields.some((f: any) => f.field_type === 'state' && answers[f.id]?.state === 'mau')).length
               return (
-                <button key={s.id} className="wf-review-row" onClick={() => { setStepIdx(i); window.scrollTo(0, 0) }}>
-                  <span className={`wf-review-ic ${completa ? 'full' : feitos > 0 ? 'part' : 'empty'}`}>
-                    <i className={`ti ${completa ? 'ti-check' : feitos > 0 ? 'ti-dots' : 'ti-minus'}`} aria-hidden="true"></i>
-                  </span>
-                  <span className="wf-review-name">{s.name}</span>
-                  <span className="wf-review-count">{feitos}/{totalSec}</span>
+                <button key={s.id} className="ppi-rev-row" onClick={() => irPara(i)}>
+                  <i className={`ti ${n === 0 ? 'ti-circle-check' : 'ti-circle-dashed'} ${n === 0 ? 'ok' : 'falta'}`} aria-hidden="true"></i>
+                  <span className="ppi-rev-name">{s.name}</span>
+                  {prob > 0 && <span className="ppi-pt-chip c-mau">{prob} mau{prob > 1 ? 's' : ''}</span>}
+                  <span className="ppi-rev-n">{n === 0 ? 'Completa' : n === 1 ? 'Falta 1' : `Faltam ${n}`}</span>
                 </button>
               )
             })}
           </div>
 
-          <div className="wf-nav" style={{ marginTop: 6 }}>
-            <button className="btn-ghost" onClick={() => { setStepIdx(tree.length - 1); window.scrollTo(0, 0) }}>
-              <i className="ti ti-arrow-left" aria-hidden="true"></i> Voltar à inspeção
+          {!concluida && (
+            <button className="btn-primary ppi-concluir" disabled={fechando || todasFaltas.length > 0 || porEnviar > 0} onClick={concluir}>
+              {fechando ? 'A concluir…' : porEnviar > 0 ? 'À espera de rede para enviar tudo' : todasFaltas.length > 0 ? 'Ainda faltam pontos' : 'Concluir inspeção'} <i className="ti ti-circle-check" aria-hidden="true"></i>
             </button>
-          </div>
+          )}
 
-          {faltamObrig.length > 0 && (
-            <div className="warn-box" style={{ marginTop: 12 }}>
-              <div className="warn-box-head"><i className="ti ti-alert-triangle" aria-hidden="true"></i> Faltam {faltamObrig.length === 1 ? 'uma foto obrigatória' : `${faltamObrig.length} itens obrigatórios`}</div>
-              <p>A inspeção só fecha depois destes:</p>
-              <div className="falta-list">
-                {faltamObrig.slice(0, 10).map((f: any, i: number) => (
-                  <button key={i} className="falta-item" onClick={() => { setStepIdx(f.idx); window.scrollTo(0, 0) }}>
-                    <i className="ti ti-camera" aria-hidden="true"></i> {f.ponto}
-                    <span className="falta-sec">{f.sec}</span>
-                  </button>
-                ))}
-              </div>
+          {/* Partilha — só o dono. Criar, estender, reabrir, revogar. */}
+          {canShare && (
+            <div className="share-box">
+              <div className="share-head"><i className="ti ti-link" aria-hidden="true"></i> Link do relatório para o cliente</div>
+              {linkActivo ? (
+                <>
+                  <p className="share-status ok">Activo · expira a {new Date(insp.share_expires_at).toLocaleDateString('pt-PT')}</p>
+                  <div className="share-actions">
+                    <button className="btn-ghost btn-sm" onClick={copiarLink}><i className="ti ti-copy" aria-hidden="true"></i> Copiar</button>
+                    <button className="btn-ghost btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-clock-plus" aria-hidden="true"></i> Mais 30 dias</button>
+                    <button className="btn-ghost btn-sm danger" onClick={() => setAsk({ text: 'Revogar o link?', detail: 'Quem o tiver deixa de conseguir abrir o relatório.', yes: 'Revogar', danger: true })} disabled={shareBusy}><i className="ti ti-link-off" aria-hidden="true"></i> Revogar</button>
+                  </div>
+                </>
+              ) : insp.share_token ? (
+                <>
+                  <p className="share-status exp">Expirou {insp.share_expires_at ? `a ${new Date(insp.share_expires_at).toLocaleDateString('pt-PT')}` : ''}</p>
+                  <div className="share-actions">
+                    <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-refresh" aria-hidden="true"></i> Reabrir por 30 dias</button>
+                    <button className="btn-ghost btn-sm" onClick={() => criarLink(7)} disabled={shareBusy}>7 dias</button>
+                    <button className="btn-ghost btn-sm" onClick={() => criarLink(90)} disabled={shareBusy}>90 dias</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="share-status">{concluida ? 'Ainda sem link. Cria um para enviar ao cliente.' : 'Podes criar o link quando a inspeção estiver concluída.'}</p>
+                  {concluida && (
+                    <div className="share-actions">
+                      <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-link" aria-hidden="true"></i> {shareBusy ? 'A criar…' : 'Criar link (30 dias)'}</button>
+                      <button className="btn-ghost btn-sm" onClick={() => criarLink(7)} disabled={shareBusy}>7 dias</button>
+                      <button className="btn-ghost btn-sm" onClick={() => criarLink(90)} disabled={shareBusy}>90 dias</button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
-
-          <button className="btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 14 }}
-            disabled={insp.status === 'done' || faltamObrig.length > 0}
-            onClick={async () => {
-              try {
-                await api(`/api/v1/ppi/${insp.id}/done`, { method: 'POST' })
-                setInsp({ ...insp, status: 'done' })
-                setMsg({ kind: 'ok', text: 'Inspeção concluída. Está tudo guardado.' })
-              } catch (e: any) {
-                setMsg({ kind: 'err', text: e?.message || 'Faltam itens obrigatórios para fechar a inspeção.' })
-              }
-            }}>
-            {insp.status === 'done' ? 'Inspeção concluída' : faltamObrig.length > 0 ? 'Faltam itens obrigatórios' : 'Concluir inspeção'} <i className="ti ti-circle-check" aria-hidden="true"></i>
-          </button>
-      {/* Partilha — só o dono. Criar, estender, reabrir, revogar. */}
-      {canShare && (
-        <div className="share-box">
-          <div className="share-head"><i className="ti ti-link" aria-hidden="true"></i> Link para o cliente</div>
-          {insp.share_token && insp.share_expires_at && new Date(insp.share_expires_at) > new Date() ? (
-            <>
-              <p className="share-status ok">Ativo · expira {new Date(insp.share_expires_at).toLocaleDateString('pt-PT')}</p>
-              <div className="share-actions">
-                <button className="btn-ghost btn-sm" onClick={() => {
-                  const url = `${window.location.origin}/r/${insp.share_token}`
-                  navigator.clipboard?.writeText(url).then(() => setMsg({ kind: 'ok', text: 'Link copiado.' })).catch(() => setMsg({ kind: 'ok', text: url }))
-                }}><i className="ti ti-copy" aria-hidden="true"></i> Copiar</button>
-                <button className="btn-ghost btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-clock-plus" aria-hidden="true"></i> Estender +30d</button>
-                <button className="btn-ghost btn-sm danger" onClick={revogar} disabled={shareBusy}><i className="ti ti-link-off" aria-hidden="true"></i> Revogar</button>
-              </div>
-            </>
-          ) : insp.share_token ? (
-            <>
-              <p className="share-status exp">Expirou {insp.share_expires_at ? new Date(insp.share_expires_at).toLocaleDateString('pt-PT') : ''}</p>
-              <div className="share-actions">
-                <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-refresh" aria-hidden="true"></i> Reabrir por 30 dias</button>
-                <button className="btn-ghost btn-sm" onClick={() => criarLink(7)} disabled={shareBusy}>7 dias</button>
-                <button className="btn-ghost btn-sm" onClick={() => criarLink(90)} disabled={shareBusy}>90 dias</button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="share-status">Ainda sem link. Cria um para enviar ao cliente.</p>
-              <div className="share-actions">
-                <button className="btn-primary btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-link" aria-hidden="true"></i> {shareBusy ? 'A criar…' : 'Criar link (30 dias)'}</button>
-                <button className="btn-ghost btn-sm" onClick={() => criarLink(7)} disabled={shareBusy}>7 dias</button>
-                <button className="btn-ghost btn-sm" onClick={() => criarLink(90)} disabled={shareBusy}>90 dias</button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
         </>
       )}
-
+      <ConfirmBox ask={ask} onYes={revogar} onNo={() => setAsk(null)} />
     </main>
   )
 }
+
 
 function SyncQueue({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<any[]>([])
@@ -6913,6 +7104,8 @@ function Definicoes() {
         brandColor: w.brand_primary_color, diagAuthorizationOn: !!w.diag_authorization_on, allowThirdPartySigner: !!w.allow_third_party_signer,
         scanRequired: w.scan_required !== false,
         laborRate: Math.max(0, parseFloat(String(w.labor_rate ?? 0)) || 0),
+        vatRate: Math.min(50, Math.max(0, parseFloat(String(w.vat_rate ?? 0)) || 0)),
+        ppiRequireStates: w.ppi_require_states !== false, ppiEvidence: w.ppi_evidence || 'bad_fair',
         quoteReminders: (w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')).split('\n').map((x: string) => x.trim()).filter((x: string) => x.length >= 2).slice(0, 12),
         staleDays: Math.min(60, Math.max(1, parseInt(String(w.stale_days ?? 3), 10) || 3)) }) })
       // aplica já o nome e a cor a esta sessão (os outros apanham na próxima entrada)
@@ -6989,6 +7182,10 @@ function Definicoes() {
                 <div><strong>Mão-de-obra por hora</strong><span>Valor usado no orçamento quando um serviço é cobrado por horas. Mudar aqui não altera orçamentos já feitos.</span></div>
                 <div className="dias-in"><input type="number" min={0} step={50} aria-label="Mão-de-obra por hora, em meticais" style={{ width: 96 }} value={w.labor_rate ?? ''} onChange={e => setW({ ...w, labor_rate: e.target.value })} /><span>MT</span></div>
               </div>
+              <div className="regra">
+                <div><strong>IVA</strong><span>Os preços do orçamento dão-se sem IVA; a app soma o IVA no fim, no ecrã e no PDF. Põe 0 se a oficina não cobra IVA.</span></div>
+                <div className="dias-in"><input type="number" min={0} max={50} step={0.5} aria-label="Taxa de IVA, em percentagem" style={{ width: 72 }} value={w.vat_rate ?? ''} onChange={e => setW({ ...w, vat_rate: e.target.value })} /><span>%</span></div>
+              </div>
               <div className="regra" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 6 }}>
                 <div><strong>Linhas que não podem faltar no orçamento</strong><span>Além da mão-de-obra e das peças. Em cada orçamento, cada uma leva um valor ou "não se aplica". Uma por linha.</span></div>
                 <textarea aria-label="Linhas que não podem faltar no orçamento" rows={3} style={{ width: '100%' }} value={w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')} onChange={e => setW({ ...w, quote_reminders_txt: e.target.value })} />
@@ -6996,6 +7193,18 @@ function Definicoes() {
               <div className="regra">
                 <div><strong>Diagnóstico electrónico (scan) obrigatório</strong><span>Todos os carros têm de ter o relatório do scan (PDF ou fotos), ou uma excepção justificada pela gestão, antes de o diagnóstico ser fechado.</span></div>
                 <Sw on={w.scan_required !== false} onChange={v => setW({ ...w, scan_required: v })} label="Diagnóstico electrónico obrigatório" />
+              </div>
+              <div className="regra">
+                <div><strong>Inspeção PPI: todos os pontos com resposta</strong><span>A inspeção só fecha quando todos os pontos com «Estado» estão respondidos. «N.A.» conta como resposta.</span></div>
+                <Sw on={w.ppi_require_states !== false} onChange={v => setW({ ...w, ppi_require_states: v })} label="Inspeção PPI: todos os pontos com resposta" />
+              </div>
+              <div className="regra">
+                <div><strong>Inspeção PPI: prova dos problemas</strong><span>Quando um ponto tem problema, a inspeção pede uma foto ou uma nota — é o que o cliente vê no relatório.</span></div>
+                <select aria-label="Inspeção PPI: prova dos problemas" style={{ width: 'auto', minWidth: 170 }} value={w.ppi_evidence || 'bad_fair'} onChange={e => setW({ ...w, ppi_evidence: e.target.value })}>
+                  <option value="bad_fair">No «Mau» e no «Aceitável»</option>
+                  <option value="bad">Só no «Mau»</option>
+                  <option value="none">Não pedir</option>
+                </select>
               </div>
               <div className="regra">
                 <div><strong>Prazo dos pendentes parados</strong><span>Ao fim de quantos dias sem movimento a app começa a insistir com a gestão (carros, marcações e entradas por acabar).</span></div>
@@ -7366,7 +7575,11 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
           )
         })}
         {(s.lines || []).filter((l: any) => !l.skipped && l.amount != null).map((l: any) => <div key={l.id} className="orc-ro-l t"><span>{l.label}</span><strong>{fmtMT(l.amount)}</strong></div>)}
-        <div className="orc-total"><span>Total</span><strong>{fmtMT(ver.total)}</strong></div>
+        {s.vatRate ? (<>
+          <div className="orc-ro-l t"><span>Subtotal (sem IVA)</span><strong>{fmtMT(s.subtotal)}</strong></div>
+          <div className="orc-ro-l t"><span>IVA ({Number(s.vatRate)}%)</span><strong>{fmtMT(s.vat)}</strong></div>
+        </>) : null}
+        <div className="orc-total"><span>{s.vatRate ? 'Total com IVA' : 'Total'}</span><strong>{fmtMT(ver.total)}</strong></div>
       </div>
     )
   }
@@ -7490,7 +7703,13 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
             ) : <button className="lanc-link" onClick={() => setNova({ label: '', amount: '' })}>+ Outra linha</button>}
           </div>
 
-          <div className="orc-total grande"><span>Total do orçamento</span><strong>{fmtMT(d.total)}</strong></div>
+          {d.vatRate ? (
+            <div className="orc-iva">
+              <div><span>Subtotal (sem IVA)</span><strong>{fmtMT(d.subtotal)}</strong></div>
+              <div><span>IVA ({Number(d.vatRate)}%)</span><strong>{fmtMT(d.vat)}</strong></div>
+            </div>
+          ) : null}
+          <div className="orc-total grande"><span>{d.vatRate ? 'Total com IVA' : 'Total do orçamento'}</span><strong>{fmtMT(d.total)}</strong></div>
           {d.pending.length > 0 && fase === 'preparar' && (
             <div className="orc-pend" role="status">
               <strong><i className="ti ti-alert-triangle" aria-hidden="true"></i> Falta antes de enviar</strong>
