@@ -1510,6 +1510,48 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .lanc-detalhes { margin-top: 4px; }
 .lanc-detalhes .lanc-row2 { margin-top: 0; }
 .lanc-acoes { display: flex; gap: 8px; margin-top: 16px; }
+/* v115 — lançar vários seguidos.
+   Guardar está sempre à mão: a barra das acções cola ao fundo do ecrã enquanto o formulário continua para baixo. */
+.lanc-acoes-fixa { position: sticky; bottom: 0; z-index: 6; flex-wrap: wrap; margin: 14px 0 -10px; padding: 10px 0; background: var(--s2); }
+.lanc-acoes-fixa::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 14px; background: linear-gradient(to top, var(--s2), transparent); pointer-events: none; }
+.lanc-acoes-fixa .lanc-erro { flex: 1 0 100%; margin: 0; }
+@media (max-width: 820px) { .has-bottom-bar .lanc-acoes-fixa { bottom: calc(69px + env(safe-area-inset-bottom, 0px)); } }
+/* para onde vai o próximo lançamento (o carro que ficou lembrado, uma data que não é hoje): à vista por cima do valor */
+.lanc-ctx { margin-top: 12px; padding: 2px 4px 2px 10px; border-radius: var(--radius-sm); background: var(--brand-bg); border: 1px solid var(--brand-border); }
+.lanc-ctx-l { display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 13.5px; line-height: 1.35; color: var(--ink); }
+.lanc-ctx-l + .lanc-ctx-l { border-top: 1px solid var(--brand-border); }
+.lanc-ctx-l > i { font-size: 18px; color: var(--brand); flex-shrink: 0; }
+.lanc-ctx-l > span { flex: 1; min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.lanc-ctx-b { flex-shrink: 0; min-height: 36px; padding: 0 10px; border: none; border-radius: 9px; background: none; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.lanc-ctx-b:hover { text-decoration: underline; }
+.lanc-ctx + .lanc-bloco { border-top: none; padding-top: 0; }
+.lanc-recentes { margin-bottom: 12px; }
+/* v116 — vários lançamentos de uma vez (confirmar, mudar a data), nas contas do mês */
+.ct-massa { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.ct-massa .chip { min-height: 36px; font-size: 13px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; }
+.lanc-recent-row.a-escolher .lanc-recent-main { position: relative; padding-left: 46px; }
+.lanc-recent-row.a-escolher .ct-acoes { display: none; }
+.lanc-recent-row.escolhido { background: var(--brand-bg); }
+.ct-visto { position: absolute; left: 13px; top: 11px; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--ink-3); background: var(--s2); display: grid; place-items: center; font-size: 15px; color: var(--s0); }
+.ct-visto.on { background: var(--ink); border-color: var(--ink); }
+/* a barra dos escolhidos cola ao fundo do ecrã (por cima da barra de baixo, no telemóvel), como a de fechar carros em massa */
+.ct-massa-barra { position: sticky; bottom: 0; z-index: 30; margin: 12px 0 0; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--s2); border: 1px solid var(--line-2); border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(20,24,31,.10); }
+@media (max-width: 820px) { .has-bottom-bar .ct-massa-barra { bottom: calc(69px + env(safe-area-inset-bottom, 0px)); } }
+.ct-massa-l { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ct-massa-l > strong { font-size: 14px; flex: 1; min-width: 0; }
+.ct-massa-atalhos { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; }
+.ct-massa-barra .btn-validar { flex: 1; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; font-size: 13.5px; }
+.ct-massa-barra .btn-validar:disabled { opacity: .35; cursor: default; }
+.ct-massa-data { padding-top: 8px; border-top: 1px solid var(--line); }
+.ct-massa-data label { font-size: 13px; color: var(--ink-2); }
+.ct-massa-data input[type=date] { flex: 1; min-width: 150px; min-height: 42px; }
+.ct-massa-data .btn-primary { min-height: 42px; }
+.banner-acao { background: none; border: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; cursor: pointer; }
+
+/* v116 — num recebimento pode marcar-se mais de uma categoria: diz-se logo por cima das categorias */
+.lanc-varias { margin: -2px 0 10px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.lanc-recentes .chip small { margin-left: 5px; font-size: 11.5px; font-weight: 500; color: var(--ink-3); }
 .btn-factura { min-height: 50px; padding: 0 14px; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; cursor: pointer;
   border: 1px solid var(--line-2); border-radius: 14px; background: var(--s2); color: var(--ink); font-size: 14px; font-weight: 600; }
 .btn-factura i { font-size: 19px; }
@@ -2209,6 +2251,11 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
   .contas .lanc-recent-row.com-acoes .lanc-recent-fim { flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px 11px 13px; }
   .ct-meios.ct-dept > div { font-size: 13px; padding: 10px 11px; gap: 6px; }
 }
+@media (max-width: 345px) {
+  /* telemóvel muito estreito: o nome do departamento numa linha, os três valores por baixo (valores de milhões deixam de se sobrepor ao nome) */
+  .ct-meios.ct-dept > div { grid-template-columns: 1fr 1fr 1fr; row-gap: 2px; }
+  .ct-meios.ct-dept > div > span:first-child { grid-column: 1 / -1; text-align: left; }
+}
 
 /* garantia: aviso de carro que volta, caixa na entrega */
 .gar-aviso { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #E3EBFB; color: #1E429F; font-size: 13.5px; line-height: 1.45; }
@@ -2251,3 +2298,115 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .ct-fact .ct-fact-2 b { font-weight: 600; color: var(--ink-2); }
 .g-tag { display: inline-block; white-space: nowrap; }
 .definicoes .dias-in { flex-wrap: wrap; }
+
+/* ── v115: regras entre departamentos ── */
+.ct-dept .ct-dept-com-nota { padding-bottom: 4px; }
+.ct-meios.ct-dept > .ct-dept-sub { display: block; border-top: none; padding-top: 0; padding-bottom: 10px; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.ct-meios.ct-dept > .ct-dept-sub > span { text-align: left; font-weight: 400; white-space: normal; font-variant-numeric: tabular-nums; }
+.ct-comissao { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--s2); }
+.ct-comissao span { font-size: 14.5px; font-weight: 600; }
+.ct-comissao small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.ct-comissao strong { font-family: var(--display); font-size: 19px; white-space: nowrap; }
+.dep-regra { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.dep-regra > strong { display: block; font-size: 14.5px; font-weight: 600; margin-bottom: 6px; }
+.dep-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; padding: 4px 0; }
+.dep-linha > label { font-size: 13.5px; color: var(--ink-2); }
+.dep-linha select { width: auto; min-width: 120px; padding: 10px 8px; }
+/* v116: «Passa X% [do lucro] a [departamento]» — num telemóvel parte em duas linhas em vez de sair do cartão */
+.dep-linha .dias-in { flex-wrap: wrap; justify-content: flex-end; flex-shrink: 1; min-width: 0; row-gap: 8px; }
+.dep-linha select.dep-base { min-width: 0; }
+.dep-linha select.dep-para { min-width: 110px; }
+
+/* ── v115: painel financeiro (Contas do mês → Resumo, Custos fixos) ── */
+/* cores dos gráficos: papéis fixos, validados para claro e escuro (custos dos carros, despesas, lucro líquido, contexto) */
+.contas { --viz-1: #257de0; --viz-2: #f47230; --viz-3: #00b894; --viz-mudo: #b4b8bf; --viz-grelha: #e7e7e7; --viz-eixo: #c2c2c2; --viz-sobe: #006c10; --viz-desce: #b42318; }
+@media (prefers-color-scheme: dark) { .contas { --viz-1: #338ced; --viz-2: #e76624; --viz-3: #00a888; --viz-mudo: #5b5f66; --viz-grelha: #303030; --viz-eixo: #474747; --viz-sobe: #53c556; --viz-desce: #eb6263; } }
+.ct-abas { display: flex; gap: 4px; margin: 0 0 14px; padding: 4px; border-radius: 14px; background: var(--line); overflow-x: auto; scrollbar-width: none; }
+.ct-abas::-webkit-scrollbar { display: none; }
+.ct-abas button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 9px; border: none; border-radius: 10px; background: none; color: var(--ink-2); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.ct-abas button.on { background: var(--s2); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm); }
+.ct-abas .tab-n { min-width: 20px; padding: 1px 6px; border-radius: 9px; background: var(--ink); color: var(--s0); font-size: 11.5px; font-weight: 700; line-height: 1.5; }
+@media (max-width: 480px) {
+  /* quatro separadores, dois com contador, têm de caber num telemóvel sem deslizar */
+  .ct-abas { gap: 2px; padding: 3px; }
+  .ct-abas button { flex: 1 1 auto; min-width: 0; padding: 0 5px; gap: 4px; font-size: 13px; }
+  .ct-abas .tab-n { min-width: 17px; padding: 0 4px; font-size: 10.5px; line-height: 1.6; }
+}
+@media (max-width: 374px) {
+  .ct-abas button { white-space: normal; line-height: 1.15; text-align: center; padding: 4px; }
+}
+.pf-heroi-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.pf-rot { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.pf-delta { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.pf-delta.sobe { color: var(--viz-sobe); } .pf-delta.desce { color: var(--viz-desce); }
+.pf-delta i { font-size: 16px; }
+.pf-num { display: block; margin-top: 2px; font-family: inherit; font-size: clamp(36px, 11.5vw, 52px); font-weight: 650; line-height: 1.08; letter-spacing: -.03em; }
+.pf-sub { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.pf-fact { margin: 4px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
+.pf-fact b { font-weight: 600; color: var(--ink-2); }
+.pf-seg { display: flex; gap: 2px; height: 8px; margin: 16px 0 4px; }
+.pf-seg span { flex: 0 0 0; min-width: 3px; }
+.pf-seg span:first-child { border-radius: 4px 0 0 4px; } .pf-seg span:last-child { border-radius: 0 4px 4px 0; } .pf-seg span:only-child { border-radius: 4px; }
+.pf-seg .v1, .pf-sw.v1, .pf-traco.v1 { background: var(--viz-1); } .pf-seg .v2, .pf-sw.v2 { background: var(--viz-2); } .pf-seg .v3, .pf-sw.v3, .pf-traco.v3 { background: var(--viz-3); }
+.pf-sw { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; flex-shrink: 0; }
+.pf-sw.mudo, .pf-traco.mudo { background: var(--viz-mudo); }
+.pf-conta dt { display: block; }
+.pf-conta dd { text-align: right; }
+.pf-conta dd small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-3); }
+.pf-conta dd.rev, .pf-conta dd.cost { color: inherit; }
+.pf-conta .final.pos dd, .pf-conta .final.neg dd { color: var(--ink); }
+.pf-conta .final.neg dt { color: var(--viz-desce); }
+.pf-conta .final dt { display: flex; align-items: center; font-family: inherit; font-size: 15.5px; }
+.pf-conta .final dd { font-family: inherit; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+.ct-comissao strong { font-family: inherit; font-weight: 650; }
+.pf-mosaicos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0 26px; }
+.pf-mos { display: flex; flex-direction: column; gap: 3px; min-height: 92px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--s2); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pf-mos:hover { border-color: var(--line-2); }
+.pf-mos span { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.pf-mos strong { font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+.pf-mos small { font-size: 12.5px; line-height: 1.35; color: var(--ink-3); }
+.pf-mos small.alerta { display: inline-flex; align-items: center; gap: 4px; color: var(--viz-desce); font-weight: 600; }
+.pf-mos small.alerta i { font-size: 14px; }
+.pf-saude { padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: var(--s2); }
+.pf-saude-txt { margin: 0; font-size: 14.5px; line-height: 1.5; }
+.pf-metro { height: 8px; margin: 14px 0 8px; border-radius: 4px; background: var(--line-2); overflow: hidden; }
+.pf-metro span { display: block; height: 100%; border-radius: 4px; background: var(--ink); }
+.pf-saude-est { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.pf-saude-est i { font-size: 17px; margin-top: 1px; color: var(--viz-sobe); }
+.pf-graf { padding: 14px 14px 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--s2); }
+.pf-leg { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--ink-2); }
+.pf-leg span { display: inline-flex; align-items: center; }
+.pf-graf-area { position: relative; margin-top: 8px; }
+.pf-graf-area svg { display: block; max-width: 100%; overflow: visible; }
+.pf-grelha { stroke: var(--viz-grelha); stroke-width: 1; } .pf-eixo { stroke: var(--viz-eixo); stroke-width: 1; }
+.pf-tick { fill: var(--ink-2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.pf-col.mudo { fill: var(--viz-mudo); } .pf-col.v3 { fill: var(--viz-3); }
+.pf-alvo { fill: transparent; cursor: pointer; outline: none; }
+.pf-graf-area g.sel .pf-alvo, .pf-alvo:focus-visible { fill: var(--ink); fill-opacity: .05; }
+.pf-dica { position: absolute; top: 0; transform: translateX(-50%); z-index: 2; display: grid; gap: 2px; min-width: 150px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--s2); box-shadow: var(--shadow-md); font-size: 12.5px; pointer-events: none; }
+.pf-dica small { font-size: 11.5px; color: var(--ink-3); }
+.pf-dica span { display: flex; align-items: center; gap: 6px; color: var(--ink-2); white-space: nowrap; }
+.pf-dica strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.pf-traco { display: inline-block; width: 10px; height: 3px; border-radius: 2px; }
+.pf-tab-btn { margin-top: 4px; min-height: 36px; }
+.pf-tabela { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: 13px; }
+.pf-tabela th, .pf-tabela td { padding: 7px 4px; border-top: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; font-weight: 400; }
+.pf-tabela th:first-child { text-align: left; } .pf-tabela thead th { border-top: none; font-weight: 600; color: var(--ink-2); }
+.pf-evol { margin-top: 26px; }
+.pf-fixos-topo { padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--s2); }
+.pf-fixos-topo > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pf-fixos-topo span { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.pf-fixos-topo strong { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.pf-fixos-topo small { display: block; margin-top: 2px; font-size: 13px; color: var(--ink-3); }
+.pf-fixo .lanc-recent-fim { flex-direction: row; align-items: center; gap: 8px; }
+.pf-fixo-valor { width: 124px; }
+.pf-fixo-valor input { min-height: 36px; padding: 6px 10px; text-align: right; }
+.pf-fixo-valor .money-suffix { display: none; }
+.pf-fixo-form { margin-top: 12px; }
+.pf-fixo-form .chk-inline { margin-top: 12px; }
+.lanc-repartir { margin-top: 12px; }
+.lanc-repartir .dias-in { justify-content: flex-start; }
+@media (max-width: 520px) {
+  .pf-mos strong { font-size: 17px; }
+  .contas .lanc-recent-row.pf-fixo .lanc-recent-fim { justify-content: flex-end; }
+}

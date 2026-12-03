@@ -92,15 +92,27 @@ export const useSession = create<Session>()(
 )
 
 // ── Aplica as cores do tenant como CSS variables globais ────
+// Em modo escuro os fundos da marca são escuros (a cor da marca com pouca
+// opacidade) e o texto «da marca» é claro; em modo claro, o contrário.
+// Sem isto, os fundos claros da marca ficavam com texto claro por cima.
+const modoEscuro = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches
 export function applyBranding(t: Tenant) {
   const root = document.documentElement
+  const escuro = modoEscuro()
   root.style.setProperty('--brand', t.brandPrimary)
-  root.style.setProperty('--brand-dark', shade(t.brandPrimary, -25))
+  root.style.setProperty('--brand-dark', escuro ? tint(t.brandPrimary, 0.5) : shade(t.brandPrimary, -25))
   root.style.setProperty('--brand-light', shade(t.brandPrimary, 20))
-  root.style.setProperty('--brand-bg', tint(t.brandPrimary, 0.92))
-  root.style.setProperty('--brand-border', tint(t.brandPrimary, 0.6))
+  root.style.setProperty('--brand-bg', escuro ? alfa(t.brandPrimary, 0.16) : tint(t.brandPrimary, 0.92))
+  root.style.setProperty('--brand-border', escuro ? alfa(t.brandPrimary, 0.5) : tint(t.brandPrimary, 0.6))
   root.style.setProperty('--brand-2', t.brandSecondary)
   document.title = `${t.name} · OficinaHub`
+}
+// Se o aparelho muda entre claro e escuro com a aplicação aberta, as cores da marca acompanham.
+if (typeof window !== 'undefined') {
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+    const t = useSession.getState().tenant
+    if (t) applyBranding(t)
+  })
 }
 
 function resetBranding() {
@@ -118,6 +130,10 @@ function shade(hex: string, pct: number): string {
   const g = Math.min(255, Math.max(0, ((n >> 8) & 0xff) + amt))
   const b = Math.min(255, Math.max(0, (n & 0xff) + amt))
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`
+}
+function alfa(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16)
+  return `rgba(${(n >> 16) & 0xff},${(n >> 8) & 0xff},${n & 0xff},${a})`
 }
 function tint(hex: string, factor: number): string {
   const n = parseInt(hex.slice(1), 16)
