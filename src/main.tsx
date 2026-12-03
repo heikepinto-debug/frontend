@@ -10,6 +10,12 @@ import { api, offline, uploadPhoto, startAutoSync, API, API_EM_FALTA } from './a
 import { registerSW } from 'virtual:pwa-register'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
+// Tipos de letra só do relatório do cliente (PPI): Barlow nasceu das matrículas e da sinalética de estrada.
+import '@fontsource/barlow/latin-400.css'
+import '@fontsource/barlow/latin-500.css'
+import '@fontsource/barlow/latin-600.css'
+import '@fontsource/barlow-condensed/latin-600.css'
+import '@fontsource/barlow-condensed/latin-700.css'
 import '@tabler/icons-webfont/dist/tabler-icons-outline.min.css'
 import './styles.css'
 
@@ -107,7 +113,7 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
   authorize: { um: 'Diagnóstico por autorizar', varios: 'Diagnósticos por autorizar', tom: 'amber' },
   qc:        { um: 'Carro para controlo de qualidade', varios: 'Carros para controlo de qualidade', tom: 'violet' },
   collect:   { um: 'Carro pronto por cobrar', varios: 'Carros prontos por cobrar', tom: 'blue' },
-  ledger:    { um: 'Lançamento por validar', varios: 'Lançamentos por validar', tom: 'grey', sub: 'Lançados pela equipa' },
+  ledger:    { um: 'Lançamento por confirmar', varios: 'Lançamentos por confirmar', tom: 'grey', sub: 'Lançados pela equipa' },
   bookings:  { um: 'Marcação para hoje', varios: 'Marcações para hoje', tom: 'grey', sub: 'De hoje ou em atraso' },
   drafts:    { um: 'Entrada por acabar', varios: 'Entradas por acabar', tom: 'grey', sub: 'Ficaram a meio' },
   mine:      { um: 'Carro com trabalho teu', varios: 'Carros com trabalho teu', tom: 'green' },
@@ -446,6 +452,7 @@ function Shell() {
     ] },
     { title: 'Dinheiro', items: [
       canLedger && nav('lancar', 'Lançamentos', 'ti-receipt', pendLedger || undefined, true),
+      canDo('pricing:manage') && nav('gestao', 'Contas do mês', 'ti-report-money'),
       canDo('config:manage') && nav('servicetypes', 'Serviços e preços', 'ti-tool'),
     ] },
     { title: 'A oficina', items: [
@@ -467,7 +474,7 @@ function Shell() {
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
   // Ecrãs "de topo": têm a barra de baixo no telemóvel. Os outros (carro,
   // entrada, assinatura…) são tarefas — têm o seu próprio "voltar".
-  const TOPO = ['home', 'list', 'tasks', 'lancar', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
+  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
     'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings']
   const eTopo = TOPO.includes(view)
 
@@ -603,11 +610,11 @@ function Shell() {
       {view === 'queue' && <SyncQueue onBack={() => setView('home')} />}
       {view === 'servicetypes' && <ServiceTypes onBack={() => setView('home')} />}
       {view === 'password' && <ChangePassword onBack={() => setView('home')} />}
-      {view === 'gestao' && <Gestao onBack={() => setView('home')}
+      {view === 'gestao' && canDo('pricing:manage') && <ContasMes
         onLancar={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerBack('gestao'); setView('lancar') }}
         onEdit={(e: any) => { setLedgerEdit(e); setLedgerCar(undefined); setLedgerBack('gestao'); setView('lancar') }}
         onOpenOS={(id: string) => { setOsId(id); setOsReturnTo('gestao'); setView('os') }} />}
-      {view === 'lancar' && <Lancar editEntry={ledgerEdit} carro={ledgerCar} backLabel={ledgerBack === 'os' ? 'Carro' : ledgerBack === 'gestao' ? 'Gestão' : undefined}
+      {view === 'lancar' && <Lancar editEntry={ledgerEdit} carro={ledgerCar} backLabel={ledgerBack === 'os' ? 'Carro' : ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
         onBack={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setView(ledgerBack) }}
         onEditDone={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setView(ledgerBack) }} />}
       {view === 'errorlogs' && <ErrorLogs onBack={() => setView('home')} />}
@@ -684,6 +691,30 @@ interface Damage { id: string; area: string; note: string; photo: Blob | null }
 
 // Formata número no estilo local (1000 → 1.000)
 const MZmt = (n: number): string => new Intl.NumberFormat('pt-PT').format(n)
+
+// ── Garantia (v114) ──────────────────────────────────────────
+// Uma data «só dia» (AAAA-MM-DD ou ISO) escrita por extenso curto, sem saltar de dia com o fuso.
+const dataPt = (d: any): string => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''
+const kmPt = (n: any): string => new Intl.NumberFormat('de-DE').format(Number(n)) + ' km'
+const somarDias = (dia: string, n: number): string => { const d = new Date(dia + 'T12:00:00'); d.setDate(d.getDate() + n); return dataLocal(d) }
+const somarMeses = (dia: string, n: number): string => {
+  const [y, m, dd] = dia.split('-').map(Number); const alvo = new Date(y, m - 1 + n, 1, 12)
+  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate()
+  return dataLocal(new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(dd, ultimo), 12))
+}
+// A garantia de mão-de-obra de uma entrega, vista no dia `ref` (por defeito hoje) com `kmAgora`
+// quilómetros: ainda vale, ou terminou — pela data ou pelos quilómetros, o que vier primeiro.
+function garantiaEstado(until: any, kmUntil: any, ref?: any, kmAgora?: any): { activa: boolean; txt: string } | null {
+  if (!until) return null
+  const fim = String(until).slice(0, 10)
+  const dia = ref ? dataLocal(new Date(ref)) : dataLocal()
+  const km = kmAgora != null && kmAgora !== '' && !isNaN(Number(kmAgora)) ? Number(kmAgora) : null
+  if (dia > fim) return { activa: false, txt: `A garantia de mão-de-obra terminou a ${dataPt(fim)}.` }
+  if (kmUntil != null && km != null && km > Number(kmUntil)) return { activa: false, txt: `A garantia de mão-de-obra terminou aos ${kmPt(kmUntil)} (o carro tem agora ${kmPt(km)}).` }
+  return { activa: true, txt: `Está dentro da garantia de mão-de-obra: até ${dataPt(fim)}${kmUntil != null ? ` ou aos ${kmPt(kmUntil)}` : ''}.` }
+}
+// Os prazos que a oficina dá, por extenso: «30 dias ou 5.000 km, o que vier primeiro».
+const garantiaPrazo = (g: any): string => !g?.laborDays ? '' : `${g.laborDays} ${g.laborDays === 1 ? 'dia' : 'dias'}${g.laborKm ? ` ou ${kmPt(g.laborKm)}, o que vier primeiro` : ''}`
 
 // Converte um Blob para base64 (sem prefixo data-url)
 const blobToBase64 = (b: Blob): Promise<string> => new Promise((res, rej) => {
@@ -831,6 +862,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const [handedOff, setHandedOff] = useState(false)       // colaborador entregou o tablet ao cliente
   const [reviewed, setReviewed] = useState(false)         // cliente reviu o resumo
   const [tc, setTc] = useState([false, false, false])
+  const [garOk, setGarOk] = useState(false)               // cliente tomou conhecimento da garantia (se a oficina a indica)
   const [sigData, setSigData] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)  // barra de envio
@@ -1118,6 +1150,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       }
       case 6: {
         if (!allTc || !sigData) return false
+        if (terms?.warranty?.laborDays && !garOk) return false
         if (isRemapDyno && !remapAccepted) return false
         if (isNonRunner && !nonRunnerAccepted) return false
         if (!signerIsOwner && signerName.trim().length < 2) return false
@@ -1420,12 +1453,23 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
                     <span className="veh-plate">{v.plate}</span>
                     <div style={{ flex: 1, textAlign: 'left' }}>
                       <div className="veh-name">{v.brand} {v.model} {v.year ? `· ${v.year}` : ''}</div>
-                      <div className="veh-sub">{v.last_visit ? 'Já cá esteve' : 'Sem histórico'}</div>
+                      <div className="veh-sub">{v.last_delivered_at
+                        ? `Saiu a ${dataPt(dataLocal(new Date(v.last_delivered_at)))}${v.warranty_until ? (garantiaEstado(v.warranty_until, v.warranty_km_until)?.activa ? ` · garantia até ${dataPt(v.warranty_until)}` : ` · garantia terminou a ${dataPt(v.warranty_until)}`) : ''}`
+                        : v.last_visit ? 'Já cá esteve' : 'Sem histórico'}</div>
                     </div>
                     {existingVeh?.id === v.id && <span className="veh-check"><i className="ti ti-check" aria-hidden="true"></i></span>}
                   </button>
                 ))}
               </div>
+              {existingVeh?.warranty_until && garantiaEstado(existingVeh.warranty_until, existingVeh.warranty_km_until)?.activa && (
+                <div className="gar-aviso" role="status">
+                  <i className="ti ti-shield-check" aria-hidden="true"></i>
+                  <div>
+                    <strong>Este carro saiu daqui a {dataPt(dataLocal(new Date(existingVeh.last_delivered_at)))}{existingVeh.last_number ? ` (${existingVeh.last_number})` : ''}.</strong>
+                    <p>{garantiaEstado(existingVeh.warranty_until, existingVeh.warranty_km_until)!.txt} Pergunta ao cliente se o que o traz tem a ver com esse trabalho e escreve-o na queixa.</p>
+                  </div>
+                </div>
+              )}
               <button className="btn-outline" style={{ marginTop: 12, width: '100%' }} onClick={() => { setNewVeh(true); setExistingVeh(null) }}>
                 <i className="ti ti-plus" aria-hidden="true"></i> Outro carro
               </button>
@@ -1902,6 +1946,12 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
               <span className="chk-box">{tc[i] && <i className="ti ti-check" aria-hidden="true"></i>}</span>{label}
             </button>
           ))}
+          {terms?.warranty?.laborDays > 0 && (
+            <button className={`chk tc ${garOk ? 'on' : ''}`} onClick={() => setGarOk(v => !v)}>
+              <span className="chk-box">{garOk && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+              Tomei conhecimento da garantia: mão-de-obra com {garantiaPrazo(terms.warranty)}, a contar da entrega da viatura{terms.warranty.partsMonths ? `; peças novas com ${terms.warranty.partsMonths} ${terms.warranty.partsMonths === 1 ? 'mês' : 'meses'} contra defeito de fabrico` : ''}. As condições e exclusões estão nos Termos.
+            </button>
+          )}
 
           {isRemapDyno && (
             <div className="remap-warning">
@@ -2637,6 +2687,12 @@ function ReceptionDetail({ joId, onBack, onResume, isOwner, onOpenOther, onOpenO
                       {h.received_at ? fmt(h.received_at) : 'Sem data'}
                       {h.km_entry != null ? ` · ${MZmt(h.km_entry)} km` : ''}
                     </div>
+                    {h.delivered_at && (
+                      <div className="hist-sub">
+                        Entregue a {dataPt(dataLocal(new Date(h.delivered_at)))}
+                        {h.warranty_until ? ` · garantia de mão-de-obra até ${dataPt(h.warranty_until)}${h.warranty_km_until != null ? ` ou ${kmPt(h.warranty_km_until)}` : ''}` : ''}
+                      </div>
+                    )}
                     {its.length > 0 && <div className="hist-what">{its.join(' · ')}</div>}
                   </div>
                   <i className="ti ti-chevron-right" aria-hidden="true"></i>
@@ -3606,6 +3662,8 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
   const [showChar, setShowChar] = useState(false)
   const [ask, setAsk] = useState<any>(null)
   const [fechando, setFechando] = useState(false)
+  const [resumoCli, setResumoCli] = useState('')     // resumo para o cliente (topo do relatório)
+  const [resumoGuardado, setResumoGuardado] = useState<'' | 'a-guardar' | 'ok' | 'erro'>('')
   const canShare = useSession(s => s.can)('config:manage')   // só o dono
   const ansRef = useRef<Record<string, any>>({}); ansRef.current = answers
   const pendRef = useRef<Record<string, any>>({}); pendRef.current = pend
@@ -3665,7 +3723,7 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
         const ex: Record<string, any[]> = {}
         for (const at of (full.attachments || [])) if (at.field_id) (ex[at.field_id] ||= []).push({ id: at.id, url: at.url })
         const t = tpl.sections || []
-        setInsp(full); setTree(t); setAnswers(map); setExtras(ex); setPend(p)
+        setInsp(full); setTree(t); setAnswers(map); setExtras(ex); setPend(p); setResumoCli(full.summary_note || '')
         if (!full.characterised_at && full.status !== 'done') setShowChar(true)
         // Retoma onde ficou: a primeira secção com alguma coisa por responder.
         const R = full.rules || { requireStates: true, evidence: 'bad_fair' }
@@ -3806,6 +3864,15 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
       setShowChar(false); window.scrollTo(0, 0)
     } catch { setMsg({ kind: 'err', text: 'Não foi possível guardar a caracterização.' }) }
     finally { setCharBusy(false) }
+  }
+
+  const guardarResumo = async () => {
+    if ((insp.summary_note || '') === resumoCli.trim()) return
+    setResumoGuardado('a-guardar')
+    try {
+      await api(`/api/v1/ppi/${insp.id}/summary`, { method: 'PUT', body: JSON.stringify({ text: resumoCli.trim() || null }) })
+      setInsp({ ...insp, summary_note: resumoCli.trim() || null }); setResumoGuardado('ok')
+    } catch { setResumoGuardado('erro') }
   }
 
   const linkActivo = !!(insp?.share_token && insp?.share_expires_at && new Date(insp.share_expires_at) > new Date())
@@ -4079,6 +4146,21 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
             })}
           </div>
 
+          <div className="ppi-resumo">
+            <label className="sec-title" htmlFor="ppi-resumo-txt">Resumo para o cliente <span className="opt-tag">opcional</span></label>
+            <p className="hint">Aparece no topo do relatório. Diz em duas ou três frases o que encontraste e o que recomendas.</p>
+            <textarea id="ppi-resumo-txt" rows={4} maxLength={1500} value={resumoCli} placeholder="Ex.: Carro bem mantido. Precisa de discos e pastilhas à frente antes de fazer estrada."
+              onChange={e => { setResumoCli(e.target.value); setResumoGuardado('') }} onBlur={guardarResumo} />
+            {resumoGuardado && <span className={`ppi-resumo-est ${resumoGuardado}`} role="status">{resumoGuardado === 'a-guardar' ? 'A guardar…' : resumoGuardado === 'ok' ? 'Resumo guardado.' : 'O resumo não guardou. Toca fora da caixa para tentar outra vez.'}</span>}
+          </div>
+
+          {insp.repair_requested_at && (
+            <div className="ppi-pedido" role="status">
+              <i className="ti ti-tool" aria-hidden="true"></i>
+              <span>O cliente pediu contacto para reparar na oficina, a {new Date(insp.repair_requested_at).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}. O pedido está nas Marcações.</span>
+            </div>
+          )}
+
           {!concluida && (
             <button className="btn-primary ppi-concluir" disabled={fechando || todasFaltas.length > 0 || porEnviar > 0} onClick={concluir}>
               {fechando ? 'A concluir…' : porEnviar > 0 ? 'À espera de rede para enviar tudo' : todasFaltas.length > 0 ? 'Ainda faltam pontos' : 'Concluir inspeção'} <i className="ti ti-circle-check" aria-hidden="true"></i>
@@ -4093,6 +4175,7 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
                 <>
                   <p className="share-status ok">Activo · expira a {new Date(insp.share_expires_at).toLocaleDateString('pt-PT')}</p>
                   <div className="share-actions">
+                    <button className="btn-primary btn-sm" onClick={() => window.open(`/r/${insp.share_token}`, '_blank')}><i className="ti ti-eye" aria-hidden="true"></i> Ver relatório</button>
                     <button className="btn-ghost btn-sm" onClick={copiarLink}><i className="ti ti-copy" aria-hidden="true"></i> Copiar</button>
                     <button className="btn-ghost btn-sm" onClick={() => criarLink(30)} disabled={shareBusy}><i className="ti ti-clock-plus" aria-hidden="true"></i> Mais 30 dias</button>
                     <button className="btn-ghost btn-sm danger" onClick={() => setAsk({ text: 'Revogar o link?', detail: 'Quem o tiver deixa de conseguir abrir o relatório.', yes: 'Revogar', danger: true })} disabled={shareBusy}><i className="ti ti-link-off" aria-hidden="true"></i> Revogar</button>
@@ -4792,15 +4875,33 @@ function QCPanel({ joId, say, onDelivered, onChanged }: { joId: string; say: (k:
   const [delivering, setDelivering] = useState(false)
   const [sigData, setSigData] = useState<string | null>(null)
   const [receiver, setReceiver] = useState('')
+  const [kmSaida, setKmSaida] = useState('')
+
+  // A garantia conta do dia e dos quilómetros de saída. Se os km ficarem vazios, contam os da entrada.
+  const hojeLocal = dataLocal()
+  const gar = data?.warranty
+  const kmEntrada: number | null = data?.kmEntry ?? null
+  const kmSaidaN = /^\d+$/.test(kmSaida.trim()) ? parseInt(kmSaida.trim(), 10) : null
+  const kmBase = kmSaidaN ?? kmEntrada
+  const garAte = gar?.laborDays ? somarDias(hojeLocal, gar.laborDays) : null
+  const garKm = gar?.laborDays && gar?.laborKm && kmBase != null ? kmBase + gar.laborKm : null
+  const pecasAte = gar?.partsMonths ? somarMeses(hojeLocal, gar.partsMonths) : null
+  const kmAviso = kmSaidaN != null && kmEntrada != null
+    ? (kmSaidaN < kmEntrada ? `Menos do que à entrada (${kmPt(kmEntrada)}). Confirma no painel do carro.`
+      : kmSaidaN - kmEntrada > 1000 ? `São mais ${kmPt(kmSaidaN - kmEntrada)} do que à entrada (${kmPt(kmEntrada)}). Confirma no painel do carro.` : null)
+    : null
+  const abrirEntrega = () => { setKmSaida(kmEntrada != null ? String(kmEntrada) : ''); setDelivering(true) }
 
   const entregar = async () => {
+    if (kmSaida.trim() && kmSaidaN == null) { say('err', 'Os quilómetros à saída levam só números.'); return }
     setBusy(true)
     try {
       await api(`/api/v1/receptions/${joId}/deliver`, { method: 'POST', body: JSON.stringify({
         signatureBase64: sigData || null,
         receiverName: receiver.trim() || null,
+        kmExit: kmSaidaN, today: hojeLocal,
       }) })
-      say('ok', 'Carro entregue.'); onDelivered()
+      say('ok', garAte ? `Carro entregue. Garantia de mão-de-obra até ${dataPt(garAte)}${garKm != null ? ` ou aos ${kmPt(garKm)}` : ''}.` : 'Carro entregue.'); onDelivered()
     }
     catch (e: any) { say('err', e?.message || 'Não foi possível entregar.') }
     finally { setBusy(false) }
@@ -4876,20 +4977,31 @@ function QCPanel({ joId, say, onDelivered, onChanged }: { joId: string; say: (k:
           )}
 
           {aprovado && !delivering && (
-            <button className="btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 12 }} onClick={() => setDelivering(true)}>
+            <button className="btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 12 }} onClick={abrirEntrega}>
               <i className="ti ti-key" aria-hidden="true"></i> Entregar ao cliente
             </button>
           )}
           {aprovado && delivering && (
             <div className="qc-deliver">
               <div className="qc-sec-title" style={{ marginTop: 4 }}>Entrega</div>
-              <label className="fl">Quem levanta o carro (se não for o cliente)</label>
+              <label className="fl" htmlFor={`qc-km-${joId}`}>Quilómetros à saída</label>
+              <input id={`qc-km-${joId}`} inputMode="numeric" value={kmSaida} onChange={e => setKmSaida(e.target.value.replace(/[^0-9]/g, ''))} placeholder="o que marca o painel agora" aria-describedby={kmAviso ? `qc-km-av-${joId}` : undefined} />
+              {kmAviso && <p className="gar-km-aviso" id={`qc-km-av-${joId}`}><i className="ti ti-alert-triangle" aria-hidden="true"></i> {kmAviso}</p>}
+              {(garAte || pecasAte) && (
+                <div className="gar-box">
+                  <div className="gar-box-t"><i className="ti ti-shield-check" aria-hidden="true"></i> Garantia que fica escrita neste carro</div>
+                  {garAte && <p><strong>Mão-de-obra:</strong> {garantiaPrazo(gar)}. Vale até {dataPt(garAte)}{garKm != null ? ` ou até aos ${kmPt(garKm)}` : ''}.</p>}
+                  {pecasAte && <p><strong>Peças novas:</strong> {gar.partsMonths} {gar.partsMonths === 1 ? 'mês' : 'meses'} contra defeito de fabrico, até {dataPt(pecasAte)}.</p>}
+                  <p className="gar-box-nota">Diz estes prazos ao cliente. As condições e exclusões são as dos Termos que ele assinou à entrada.</p>
+                </div>
+              )}
+              <label className="fl" style={{ marginTop: 12 }}>Quem levanta o carro (se não for o cliente)</label>
               <input value={receiver} onChange={e => setReceiver(e.target.value)} placeholder="opcional — nome de quem recebe" />
               <label className="fl" style={{ marginTop: 12 }}>Assinatura do cliente <span className="opt-tag">opcional</span></label>
-              <p className="hint" style={{ marginTop: 2, marginBottom: 8 }}>Se o cliente estiver presente, pode assinar a confirmar que recebeu o carro conforme. Se não, entrega-se na mesma.</p>
+              <p className="hint" style={{ marginTop: 2, marginBottom: 8 }}>Se o cliente estiver presente, pode assinar a confirmar que recebeu o carro conforme{garAte ? ' e que ficou a saber a garantia' : ''}. Se não, entrega-se na mesma.</p>
               <SignaturePad onChange={setSigData} />
               <div className="wf-nav" style={{ marginTop: 12 }}>
-                <button className="btn-ghost" onClick={() => { setDelivering(false); setSigData(null); setReceiver('') }}>Voltar</button>
+                <button className="btn-ghost" onClick={() => { setDelivering(false); setSigData(null); setReceiver(''); setKmSaida('') }}>Voltar</button>
                 <button className="btn-primary" disabled={busy} onClick={entregar}>
                   {sigData ? 'Entregar com assinatura' : 'Entregar sem assinatura'}
                 </button>
@@ -4936,6 +5048,10 @@ function PaymentPanel({ joId, say, isOwner, onChanged }: { joId: string; say: (k
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('')
   const [busy, setBusy] = useState(false)
+  // O dia em que o cliente pagou decide em que mês o dinheiro conta. Por defeito, hoje (no relógio de quem regista).
+  const hoje = dataLocal()
+  const [paidOn, setPaidOn] = useState(hoje)
+  const [comIva, setComIva] = useState(true)
 
   const load = async () => {
     try { const r = await api(`/api/v1/os/${joId}/total`); setInfo(r); if (r.total && !amount) setAmount(String(r.total)) } catch {}
@@ -4945,13 +5061,16 @@ function PaymentPanel({ joId, say, isOwner, onChanged }: { joId: string; say: (k
   const pagar = async () => {
     const val = parseFloat(amount)
     if (isNaN(val) || val < 0) { say('err', 'Escreve o valor pago.'); return }
+    if (!paidOn || paidOn > hoje) { say('err', 'Confirma o dia em que o cliente pagou.'); return }
     setBusy(true)
     try {
-      await api(`/api/v1/os/${joId}/pay`, { method: 'POST', body: JSON.stringify({ amount: val, method: method || null }) })
+      await api(`/api/v1/os/${joId}/pay`, { method: 'POST', body: JSON.stringify({ amount: val, method: method || null, paidOn, vatIncluded: info?.vatRate > 0 ? comIva : false }) })
       say('ok', 'Pagamento registado.'); setOpen(false); await load(); onChanged()
     } catch (e: any) { say('err', e?.message || 'Não guardou.') }
     finally { setBusy(false) }
   }
+  const valPago = parseFloat(amount)
+  const ivaPago = info?.vatRate > 0 && comIva && valPago > 0 ? Math.round(valPago * info.vatRate / (100 + info.vatRate) * 100) / 100 : 0
 
   const desmarcar = async () => {
     setBusy(true)
@@ -4972,7 +5091,7 @@ function PaymentPanel({ joId, say, isOwner, onChanged }: { joId: string; say: (k
             <div className="pay-title">{pago ? 'Pago' : 'Pagamento'}</div>
             <div className="pay-sub">
               {pago
-                ? <>{info.paidAmount != null ? `${Number(info.paidAmount).toLocaleString('pt-PT')} MT` : ''}{info.paidMethod ? ` · ${METODOS[info.paidMethod] || info.paidMethod}` : ''}</>
+                ? <>{info.paidAmount != null ? `${Number(info.paidAmount).toLocaleString('pt-PT')} MT` : ''}{info.paidMethod ? ` · ${METODOS[info.paidMethod] || info.paidMethod}` : ''}{info.paidAt ? ` · ${new Date(info.paidAt).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : ''}</>
                 : info.total > 0 ? `Total a pagar: ${Number(info.total).toLocaleString('pt-PT')} MT` : 'Sem valor no orçamento ainda'}
             </div>
           </div>
@@ -4995,6 +5114,21 @@ function PaymentPanel({ joId, say, isOwner, onChanged }: { joId: string; say: (k
               </select>
             </div>
           </div>
+          <div className="pay-row pay-row-2">
+            <div>
+              <label className="fl" htmlFor={`pay-dia-${joId}`}>Pago a</label>
+              <input id={`pay-dia-${joId}`} type="date" max={hoje} value={paidOn} onChange={e => setPaidOn(e.target.value)} />
+            </div>
+            {info.vatRate > 0 && (
+              <button type="button" role="checkbox" aria-checked={comIva} className={`chk pay-iva ${comIva ? 'on' : ''}`} onClick={() => setComIva(!comIva)}>
+                <span className="chk-box">{comIva && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+                <span className="lanc-iva-txt"><strong>IVA incluído</strong><small>{comIva ? (ivaPago > 0 ? `${fmtMT(ivaPago)} são IVA` : `o valor já tem o IVA`) : 'pago sem IVA'}</small></span>
+              </button>
+            )}
+          </div>
+          {paidOn && paidOn < hoje && paidOn.slice(0, 7) !== hoje.slice(0, 7) && (
+            <p className="hint" style={{ margin: '8px 0 0' }}>Fica registado como pago em {mesNome(paidOn.slice(0, 7)).toLowerCase()}, não neste mês.</p>
+          )}
           <div className="wf-nav" style={{ marginTop: 10 }}>
             <button className="btn-ghost btn-sm" onClick={() => setOpen(false)}>Cancelar</button>
             <button className="btn-primary btn-sm" disabled={busy} onClick={pagar}>Confirmar pagamento</button>
@@ -5614,7 +5748,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
   const hoje = new Date().toISOString().slice(0, 10)
   const vazio = { entryDate: hoje, flow: 'cost', neutralDir: 'out', categoryId: '', departmentId: '', isTransversal: !dono, alvo: 'shop',
     paymentMethod: dono ? 'bank' : 'cash', amount: '', description: '', counterparty: '', plate: '', make: '', model: '', engine: '',
-    jobOrderId: '', carLabel: '' }
+    jobOrderId: '', carLabel: '', isOpen: false, dueDate: '', vatIncluded: false }
   const rotuloCarro = (c: any) => [c.plate, [c.brand, c.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || c.number || 'Carro'
   const [manual, setManual] = useState(false)
   const [carQ, setCarQ] = useState('')
@@ -5630,14 +5764,17 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
   const [temFactura, setTemFactura] = useState(false)
   const [soPend, setSoPend] = useState(false)
   const [todasCats, setTodasCats] = useState(false)
+  const [quem, setQuem] = useState<string[]>([])     // fornecedores e nomes já usados (sugestões)
+  const [taxaIva, setTaxaIva] = useState(0)          // taxa de IVA da oficina (0 = não cobra IVA)
+  const [taxaEdit, setTaxaEdit] = useState<number | null>(null)   // a taxa com que nasceu o lançamento que estou a corrigir
   const fotoRef = useRef<HTMLInputElement>(null)
 
   const loadRecentes = () => api('/api/v1/ledger').then(r => setTodos(r.entries || [])).catch(() => {})
   const [editId, setEditId] = useState<string | null>(null)
   const [editSource, setEditSource] = useState<string | null>(null)
-  const limpar = () => { setEditId(null); setEditSource(null); setFoto(null); setTemFactura(false); setManual(false) }
+  const limpar = () => { setEditId(null); setEditSource(null); setFoto(null); setTemFactura(false); setManual(false); setTaxaEdit(null) }
   const carregar = (r: any) => {
-    if (!dono && !r.pending_review) { setMsg({ kind: 'err', text: 'Este lançamento já foi validado — só o dono o pode alterar.' }); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
+    if (!dono && !r.pending_review) { setMsg({ kind: 'err', text: 'Este lançamento já foi confirmado. Só o dono o pode alterar.' }); window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     const entra = Number(r.revenue) > 0
     const temC = !!(r.job_order_id || r.plate || r.make || r.model)
     setF({
@@ -5648,8 +5785,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
       description: r.description || '', counterparty: r.counterparty || '',
       plate: r.plate || '', make: r.make || '', model: r.model || '', engine: r.engine || '',
       jobOrderId: r.job_order_id || '', carLabel: r.job_order_id ? rotuloCarro({ plate: r.plate, brand: r.make, model: r.model }) : '',
+      isOpen: !!r.is_open, dueDate: r.due_date ? String(r.due_date).slice(0, 10) : '',
+      vatIncluded: !!r.vat_included,
     })
-    setManual(!r.job_order_id && temC)
+    setManual(!r.job_order_id && temC); setTaxaEdit(r.vat_included && r.vat_rate != null ? Number(r.vat_rate) : null)
     setEditId(r.id); setEditSource(r.source || null); setMsg(null); setFoto(null); setTemFactura(!!r.has_receipt); setMais(true)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -5662,7 +5801,8 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
   }
   useEffect(() => {
     api('/api/v1/ledger/departments').then(r => setDepts(r.departments || [])).catch(() => {})
-    api('/api/v1/ledger/categories').then(r => setCats(r.categories || [])).catch(() => {})
+    api('/api/v1/ledger/categories').then(r => { setCats(r.categories || []); setTaxaIva(Number(r.vatRate) || 0) }).catch(() => {})
+    api('/api/v1/ledger/counterparties').then(r => setQuem(r.names || [])).catch(() => {})
     loadRecentes()
   }, [])
 
@@ -5694,7 +5834,12 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
     return () => clearTimeout(t)
   }, [carQ, temCarro, f.jobOrderId, manual])
 
-  const mudarSentido = (flow: string) => { setTodasCats(false); setF({ ...f, flow, categoryId: '' }) }
+  // Ao trocar entre gasto e recebimento o visto do IVA volta a desligado: não se arrasta de um tipo para o outro.
+  const mudarSentido = (flow: string) => { setTodasCats(false); setF({ ...f, flow, categoryId: '', vatIncluded: false }) }
+  // «IVA incluído»: quanto do valor escrito é IVA, à taxa do lançamento (ou à da oficina, se é novo).
+  const taxaDoForm = taxaEdit ?? taxaIva
+  const valForm = parseFloat(String(f.amount).replace(',', '.'))
+  const ivaForm = f.vatIncluded && taxaDoForm > 0 && valForm > 0 ? Math.round(valForm * taxaDoForm / (100 + taxaDoForm) * 100) / 100 : 0
   // Plano de categorias comprido: mostra primeiro as que mais se usam.
   const uso = new Map<string, number>()
   for (const r of todos) if (r.category_id) uso.set(r.category_id, (uso.get(r.category_id) || 0) + 1)
@@ -5734,6 +5879,8 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
         plate: temCarro ? (f.plate || null) : null, make: temCarro ? (f.make || null) : null,
         model: temCarro ? (f.model || null) : null, engine: temCarro ? (f.engine || null) : null,
         cost: entra ? 0 : val, revenue: entra ? val : 0,
+        isOpen: !neutral && !!f.isOpen, dueDate: !neutral && f.isOpen && f.dueDate ? f.dueDate : null,
+        vatIncluded: !neutral && !!f.vatIncluded,
       }) })
       const id = editId || r?.id
       let avisoFactura = ''
@@ -5747,10 +5894,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
         if (editEntry && !avisoFactura) onEditDone?.()
         return
       }
-      setMsg({ kind, text: (dono ? 'Lançado.' : 'Lançado. Fica por validar pelo dono.') + avisoFactura })
-      // mantém sentido, data, destino e meio — acelera lançar vários seguidos
+      setMsg({ kind, text: (f.isOpen && !neutral ? `Lançado. Fica nos pendentes até ser ${entra ? 'recebido' : 'pago'}.` : dono ? 'Lançado.' : 'Lançado. Fica por confirmar pelo dono.') + avisoFactura })
+      // mantém sentido, data, destino, meio e o visto do IVA — acelera lançar vários seguidos
       setF({ ...vazio, flow: f.flow, neutralDir: f.neutralDir, entryDate: f.entryDate, departmentId: f.departmentId,
-        isTransversal: f.isTransversal, alvo: f.alvo, paymentMethod: f.paymentMethod,
+        isTransversal: f.isTransversal, alvo: f.alvo, paymentMethod: f.paymentMethod, isOpen: false, dueDate: '', vatIncluded: !neutral && !!f.vatIncluded,
         ...(f.alvo === 'car' ? { jobOrderId: f.jobOrderId, carLabel: f.carLabel, plate: f.plate, make: f.make, model: f.model } : {}) })
       setFoto(null); setTemFactura(false)
       loadRecentes()
@@ -5759,8 +5906,8 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
   }
 
   const validar = async (id: string) => {
-    try { await api(`/api/v1/ledger/${id}/approve`, { method: 'POST' }); loadRecentes() }
-    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não validou.' }) }
+    try { await api(`/api/v1/ledger/${id}/confirm`, { method: 'POST', body: JSON.stringify({ confirmed: true }) }); loadRecentes() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível confirmar.' }) }
   }
 
   const sinal = (r: any) => Number(r.revenue) > 0 ? 'in' : 'out'
@@ -5803,6 +5950,17 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
             <MoneyInput id="lanc-valor" value={f.amount} onChange={v => setF({ ...f, amount: v })} placeholder="0,00" />
             <span>MT</span>
           </div>
+          {!neutral && taxaDoForm > 0 && (
+            <button type="button" role="checkbox" aria-checked={!!f.vatIncluded} className={`chk lanc-iva ${f.vatIncluded ? 'on' : ''}`} onClick={() => setF({ ...f, vatIncluded: !f.vatIncluded })}>
+              <span className="chk-box">{f.vatIncluded && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+              <span className="lanc-iva-txt">
+                <strong>IVA incluído</strong>
+                <small>{f.vatIncluded
+                  ? (ivaForm > 0 ? `${fmtMT(ivaForm)} são IVA (${String(taxaDoForm).replace('.', ',')}%). Sem IVA: ${fmtMT(valForm - ivaForm)}.` : `O valor já tem o IVA de ${String(taxaDoForm).replace('.', ',')}% lá dentro.`)
+                  : `Marca se a factura tem IVA. Sem o visto, o valor conta por inteiro e fica fora do IVA.`}</small>
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="lanc-bloco">
@@ -5899,6 +6057,32 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
           </div>
         )}
 
+        {!neutral && (
+          <div className="lanc-bloco">
+            <div className="sec-title" id="lanc-pago-t">{f.flow === 'revenue' ? 'Já recebeste?' : 'Já está pago?'}</div>
+            <div className="seg" role="group" aria-labelledby="lanc-pago-t">
+              <button aria-pressed={!f.isOpen} className={!f.isOpen ? 'on' : ''} onClick={() => setF({ ...f, isOpen: false })}>{f.flow === 'revenue' ? 'Sim, recebido' : 'Sim, pago'}</button>
+              <button aria-pressed={!!f.isOpen} className={f.isOpen ? 'on' : ''} onClick={() => setF({ ...f, isOpen: true })}>{f.flow === 'revenue' ? 'Ainda por receber' : 'Ainda por pagar'}</button>
+            </div>
+            {f.isOpen && (
+              <div className="lanc-aberto">
+                <div className="lanc-nature">Fica nos pendentes. Só entra nas contas no mês em que for {f.flow === 'revenue' ? 'recebido' : 'pago'}.</div>
+                <div className="lanc-row2" style={{ marginTop: 8 }}>
+                  <div>
+                    <label className="fl" htmlFor="lanc-quem-in">{f.flow === 'revenue' ? 'Quem deve' : 'A quem se deve'}</label>
+                    <input id="lanc-quem-in" list="lanc-quem" value={f.counterparty} onChange={e => setF({ ...f, counterparty: e.target.value })} placeholder={f.flow === 'revenue' ? 'Cliente' : 'Fornecedor'} />
+                  </div>
+                  <div>
+                    <label className="fl" htmlFor="lanc-ate">{f.flow === 'revenue' ? 'Receber até' : 'Pagar até'} <span className="opt-tag">opcional</span></label>
+                    <input id="lanc-ate" type="date" value={f.dueDate} onChange={e => setF({ ...f, dueDate: e.target.value })} />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <datalist id="lanc-quem">{quem.map(n => <option key={n} value={n} />)}</datalist>
+
         <div className="lanc-bloco">
           <label className="sec-title" htmlFor="lanc-desc">O que foi <span className="opt-tag">opcional</span></label>
           <input id="lanc-desc" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Em poucas palavras" />
@@ -5922,8 +6106,12 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
                 </select>
               </div>
             </div>
-            <label className="fl" style={{ marginTop: 10 }}>{f.flow === 'revenue' ? 'Cliente' : f.flow === 'cost' ? 'Fornecedor / a quem' : 'Origem / destino'}</label>
-            <input value={f.counterparty} onChange={e => setF({ ...f, counterparty: e.target.value })} />
+            {!(f.isOpen && !neutral) && (
+              <>
+                <label className="fl" style={{ marginTop: 10 }} htmlFor="lanc-contra">{f.flow === 'revenue' ? 'Cliente' : f.flow === 'cost' ? 'Fornecedor / a quem' : 'Origem / destino'}</label>
+                <input id="lanc-contra" list="lanc-quem" value={f.counterparty} onChange={e => setF({ ...f, counterparty: e.target.value })} />
+              </>
+            )}
           </div>
         )}
 
@@ -5952,7 +6140,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
             {dono && pendentes.length > 0 && (
               <div className="seg seg-sm">
                 <button className={!soPend ? 'on' : ''} onClick={() => setSoPend(false)}>Todos</button>
-                <button className={soPend ? 'on' : ''} onClick={() => setSoPend(true)}>Por validar · {pendentes.length}</button>
+                <button className={soPend ? 'on' : ''} onClick={() => setSoPend(true)}>Da equipa, por confirmar · {pendentes.length}</button>
               </div>
             )}
           </div>
@@ -5965,7 +6153,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
                     {[r.description,
                       dono ? (r.department || (r.is_transversal ? 'Toda a oficina' : null)) : null,
                       r.entry_date ? new Date(r.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null,
+                      r.is_open && r.counterparty ? r.counterparty : null,
+                      r.is_open && r.due_date ? `até ${new Date(r.due_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })}` : null,
                       r.has_receipt ? 'com factura' : 'sem factura',
+                      r.vat_included ? 'IVA incluído' : null,
                       dono && r.created_by && r.created_by !== meuId ? r.created_by_name : null,
                     ].filter(Boolean).join(' · ')}
                   </span>
@@ -5974,245 +6165,388 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel }: { onBack: (
                   <span className={`lanc-recent-val ${r.counts_in_result === false ? 'neu' : sinal(r) === 'in' ? 'rev' : 'cost'}`}>
                     {sinal(r) === 'in' ? '+' : '−'}{fmtMT(Number(r.revenue) > 0 ? r.revenue : r.cost)}
                   </span>
-                  {r.pending_review
-                    ? (dono
-                        ? <button className="btn-validar" onClick={() => validar(r.id)}>Validar</button>
-                        : <span className="pill ph-quote">Por validar</span>)
-                    : (!dono && <span className="pill ph-working">Validado</span>)}
+                  {r.is_open
+                    ? <span className="pill ph-quote">{sinal(r) === 'in' ? 'Por receber' : 'Por pagar'}</span>
+                    : r.pending_review
+                      ? (dono
+                          ? <button className="btn-validar" onClick={() => validar(r.id)}>Confirmar</button>
+                          : <span className="pill ph-quote">Por confirmar</span>)
+                      : (!dono && <span className="pill ph-working">Confirmado</span>)}
                 </div>
               </div>
             ))}
           </div>
-          {dono && soPend && pendentes.length === 0 && <p className="empty">Nada por validar.</p>}
+          {dono && soPend && pendentes.length === 0 && <p className="empty">Nada da equipa por confirmar.</p>}
         </>
       )}
     </main>
   )
 }
 
-// ── GESTÃO — o painel do dono ────────────────────────────────
-// O número do mês (positivo/negativo), por departamento, fixos vs
-// variáveis, onde vai o dinheiro, serviços com mais margem, o que está
-// por receber, evolução de 6 meses e os movimentos do mês (corrigir,
-// apagar, validar a caixa). Uma só fonte: os lançamentos (os pagamentos
-// dos carros entram sozinhos).
+// ── CONTAS DO MÊS — só o dono (v113, v114) ───────────────────
+// O fecho do mês num ecrã: o dinheiro que entrou e o resultado (só com o que
+// foi pago ou recebido no mês), a conta do IVA (só dos lançamentos com o
+// visto «IVA incluído»), o resultado por departamento, o que falta confirmar
+// com a factura ou o extracto, por onde passou o dinheiro, e o que está
+// pendente a receber e a pagar — que não entra nas contas e passa de mês até
+// ser saldado.
 const fmtSinal = (v: number) => (v < 0 ? '−' : v > 0 ? '+' : '') + fmtMT(Math.abs(v))
+// O dia de hoje no relógio de quem usa (não em UTC): AAAA-MM-DD.
+function dataLocal(d: Date = new Date()): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const mesNome = (m: string) => { const [y, mm] = m.split('-').map(Number); const t = new Date(y, mm - 1, 1).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1) }
 const mesSomar = (m: string, n: number) => { const [y, mm] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mm - 1 + n, 1)); return d.toISOString().slice(0, 7) }
-function Gestao({ onBack, onLancar, onEdit, onOpenOS }: { onBack: () => void; onLancar: () => void; onEdit: (e: any) => void; onOpenOS: (id: string) => void }) {
-  const [mes, setMes] = useState(new Date().toISOString().slice(0, 7))
-  const [s, setS] = useState<any>(null)
-  const [movs, setMovs] = useState<any[]>([])
+const diaCurto = (d: any) => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : ''
+
+function ContasMes({ onLancar, onEdit, onOpenOS }: { onLancar: () => void; onEdit: (e: any) => void; onOpenOS: (id: string) => void }) {
+  // O dia de hoje no relógio de quem vê (não em UTC): o mês muda à meia-noite da oficina.
+  const agora = new Date()
+  const hoje = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`
+  const [mes, setMes] = useState(hoje.slice(0, 7))
+  const [d, setD] = useState<any>(null)
   const [erro, setErro] = useState<string | null>(null)
-  const [aDividir, setADividir] = useState<Record<string, string> | null>(null)
-  const [verTodos, setVerTodos] = useState(false)
+  const [vista, setVista] = useState<'confirmar' | 'todos'>('confirmar')
+  const [meio, setMeio] = useState('')                 // '', um meio de pagamento, ou 'semfactura'
+  const [saldar, setSaldar] = useState<{ id: string; date: string; method: string } | null>(null)
+  const [ask, setAsk] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
 
   const carregar = async () => {
     setErro(null)
+    try { setD(await api(`/api/v1/ledger/month?month=${mes}`)) }
+    catch (e: any) { setErro(e?.message || 'Não foi possível carregar as contas.') }
+  }
+  useEffect(() => { setD(null); setSaldar(null); setMeio(''); carregar() }, [mes])
+
+  const confirmar = async (r: any, v: boolean) => {
+    try { await api(`/api/v1/ledger/${r.id}/confirm`, { method: 'POST', body: JSON.stringify({ confirmed: v }) }); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível confirmar.' }) }
+  }
+  // O visto «IVA incluído», mudado na própria linha (com a factura na mão).
+  const mudarIva = async (r: any) => {
+    try { await api(`/api/v1/ledger/${r.id}`, { method: 'PATCH', body: JSON.stringify({ vatIncluded: !r.vat_included }) }); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível mudar o IVA.' }) }
+  }
+  const confirmarVarios = async (ids: string[]) => {
+    setAsk(null); setBusy(true)
     try {
-      const r = await api(`/api/v1/ledger/summary?month=${mes}`); setS(r)
-      const to = mesSomar(mes, 1) + '-01'
-      const [y, mm] = to.split('-').map(Number); const ultimo = new Date(Date.UTC(y, mm - 1, 0)).toISOString().slice(0, 10)
-      const l = await api(`/api/v1/ledger?from=${mes}-01&to=${ultimo}`); setMovs(l.entries || [])
-    } catch (e: any) { setErro(e?.message || 'Não foi possível carregar o painel.') }
+      const x = await api('/api/v1/ledger/confirm-many', { method: 'POST', body: JSON.stringify({ ids }) })
+      setMsg({ kind: 'ok', text: x.confirmed === 1 ? '1 lançamento confirmado.' : `${x.confirmed} lançamentos confirmados.` }); await carregar()
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível confirmar.' }) }
+    finally { setBusy(false) }
   }
-  useEffect(() => { setS(null); carregar() }, [mes])
+  const marcarSaldado = async (entra: boolean) => {
+    if (!saldar) return
+    setBusy(true)
+    try {
+      await api(`/api/v1/ledger/${saldar.id}/settle`, { method: 'POST', body: JSON.stringify({ date: saldar.date, paymentMethod: saldar.method || null }) })
+      setSaldar(null); setMsg({ kind: 'ok', text: `Marcado como ${entra ? 'recebido' : 'pago'}. Entra nas contas de ${mesNome(saldar.date.slice(0, 7)).toLowerCase()}.` }); await carregar()
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não guardou.' }) }
+    finally { setBusy(false) }
+  }
+  const verFactura = async (id: string) => {
+    try { const r = await api(`/api/v1/ledger/${id}/receipt`); if (r.url) window.open(r.url, '_blank') }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível abrir a factura.' }) }
+  }
 
-  const validar = async (r: any) => {
-    try { await api(`/api/v1/ledger/${r.id}`, { method: 'PATCH', body: JSON.stringify({ validated: !r.validated }) }); carregar() } catch {}
+  // Se o servidor ainda for o da versão anterior (o frontend chegou primeiro), faltam campos: o ecrã abre na mesma.
+  const R = d?.results ? { ...d.results, entrou: d.results.entrou ?? d.results.receita } : null
+  const I = d?.iva || { cobrado: 0, suportado: 0, saldo: 0, entregue: 0, lancamentos: 0 }
+  const deptos: any[] = d?.departamentos || []
+  const geral = d?.geral || { receita: 0, custos: 0, lucro: 0 }
+  const temIva = !!d && d.vatRate > 0 && !!d.iva
+  const semSinal = (v: number) => (v < 0 ? '−' : '') + fmtMT(Math.abs(v))
+  const semMT = (v: number) => v ? (v < 0 ? '−' : '') + (moneyFromValue(Math.abs(v)) || '0,00') : '—'
+  const base: any[] = d ? (vista === 'confirmar' ? d.entries.filter((r: any) => !r.validated) : d.entries) : []
+  const meiosNaLista = LANC_METHODS.filter(([k]) => base.some((r: any) => r.payment_method === k))
+  const semFactura = base.filter((r: any) => !r.has_receipt).length
+  const lista = base.filter((r: any) => !meio || (meio === 'semfactura' ? !r.has_receipt : r.payment_method === meio))
+  const porConfirmarVisiveis = lista.filter((r: any) => !r.validated)
+  // A pagar, agrupado por quem se deve.
+  const grupos: { nome: string; total: number; linhas: any[] }[] = []
+  for (const r of (d?.aPagar?.entries || [])) {
+    const nome = (r.counterparty || '').trim() || 'Sem fornecedor indicado'
+    let g = grupos.find(x => x.nome === nome); if (!g) { g = { nome, total: 0, linhas: [] }; grupos.push(g) }
+    g.total += r.cost; g.linhas.push(r)
   }
-  const guardarDivisao = async () => {
-    if (!s || !aDividir) return
-    const shares = s.departamentos.map((d: any) => ({ departmentId: d.id, share: aDividir[d.id] === '' || aDividir[d.id] == null ? null : Number(String(aDividir[d.id]).replace(',', '.')) }))
-    try { await api('/api/v1/ledger/overhead-shares', { method: 'PUT', body: JSON.stringify({ shares }) }); setADividir(null); carregar() }
-    catch (e: any) { alert(e?.message || 'Não guardou.') }
-  }
+  grupos.sort((a, b) => b.total - a.total)
+  const vencido = (r: any) => !!r.due_date && String(r.due_date).slice(0, 10) < hoje
 
-  const maxMes = s ? Math.max(1, ...s.meses.map((m: any) => Math.abs(m.resultado))) : 1
-  const maxGrupo = s?.grupos?.length ? s.grupos[0].valor : 1
-  const totalCusto = s ? s.fixos + s.variaveis + s.semNatureza : 0
-  const somaDivisao = aDividir ? Object.values(aDividir).reduce((a, v) => a + (Number(String(v).replace(',', '.')) || 0), 0) : 0
-  const movsVisiveis = verTodos ? movs : movs.slice(0, 12)
+  const formSaldar = (r: any, entra: boolean) => saldar?.id === r.id && (
+    <div className="ct-saldar">
+      <div className="lanc-row2">
+        <div><label className="fl" htmlFor={`ct-d-${r.id}`}>{entra ? 'Recebido a' : 'Pago a'}</label>
+          <input id={`ct-d-${r.id}`} type="date" max={hoje} value={saldar!.date} onChange={e => setSaldar({ ...saldar!, date: e.target.value })} /></div>
+        <div><label className="fl" htmlFor={`ct-m-${r.id}`}>Por onde</label>
+          <select id={`ct-m-${r.id}`} value={saldar!.method} onChange={e => setSaldar({ ...saldar!, method: e.target.value })}>
+            {LANC_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select></div>
+      </div>
+      <div className="wf-nav" style={{ marginTop: 10 }}>
+        <button className="btn-ghost btn-sm" onClick={() => setSaldar(null)}>Cancelar</button>
+        <button className="btn-primary btn-sm" disabled={busy || !saldar!.date} onClick={() => marcarSaldado(entra)}>{entra ? 'Marcar como recebido' : 'Marcar como pago'}</button>
+      </div>
+    </div>
+  )
+  const linhaPendente = (r: any, entra: boolean) => (
+    <div key={r.id} className="ct-pend">
+      <div className="lanc-recent-row com-acoes">
+        <button className="lanc-recent-main" onClick={() => onEdit(r)}>
+          <span className="lanc-recent-desc">{r.description || r.category_name || '—'}{r.plate ? ` · ${r.plate}` : ''}</span>
+          <span className="sub">
+            {[entra ? r.counterparty : null, r.category_name && r.description ? r.category_name : null, `lançado a ${diaCurto(r.entry_date)}`,
+              r.has_receipt ? 'com factura' : 'sem factura', r.vat > 0 ? `inclui ${fmtMT(r.vat)} de IVA` : null,
+              r.pending_review ? `por ${r.created_by_name || 'equipa'}` : null].filter(Boolean).join(' · ')}
+            {r.due_date && <span className={`ct-ate ${vencido(r) ? 'venc' : ''}`}>{vencido(r) ? ' · devia ter sido até ' : ' · até '}{diaCurto(r.due_date)}</span>}
+          </span>
+        </button>
+        <div className="lanc-recent-fim">
+          <span className="lanc-recent-val">{fmtMT(entra ? r.revenue : r.cost)}</span>
+          {saldar?.id !== r.id && <button className="btn-validar" onClick={() => setSaldar({ id: r.id, date: hoje, method: r.payment_method || 'bank' })}>{entra ? 'Recebi' : 'Paguei'}</button>}
+        </div>
+      </div>
+      {formSaldar(r, entra)}
+    </div>
+  )
 
   return (
-    <main className="reception gestao">
-      <div className="rec-top" style={{ marginBottom: 12 }}>
-        <button className="btn-ghost btn-sm" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Início</button>
-        <h2 style={{ margin: 0, fontSize: 20 }}>Gestão</h2>
+    <main className="reception contas">
+      <div className="page-head">
+        <h1>Contas do mês</h1>
         <button className="btn-primary btn-sm" onClick={onLancar}><i className="ti ti-plus" aria-hidden="true"></i> Lançar</button>
       </div>
 
       <div className="g-mes">
         <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, -1))} aria-label="Mês anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
         <span>{mesNome(mes)}</span>
-        <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, 1))} aria-label="Mês seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+        <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, 1))} disabled={mes >= hoje.slice(0, 7)} aria-label="Mês seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
       </div>
 
+      {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
       {erro && <div className="banner err" style={{ marginBottom: 12 }}>{erro}</div>}
-      {!s ? <p className="empty">A carregar…</p> : (
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && R && (
         <>
-          <div className={`g-hero ${s.resultado < 0 ? 'neg' : s.resultado > 0 ? 'pos' : ''}`}>
-            <div className="g-hero-lbl">Resultado do mês</div>
-            <div className="g-hero-val">{fmtSinal(s.resultado)}</div>
-            <div className="g-hero-sub"><span>Receitas {fmtMT(s.receitas)}</span><span>Despesas {fmtMT(s.despesas)}</span></div>
-          </div>
-
-          {(s.caixaPorValidar.n > 0 || (s.transversais !== 0 && !s.divisaoDefinida) || s.totalPorReceber > 0) && (
-            <div className="g-alertas">
-              {s.caixaPorValidar.n > 0 && <div className="g-alerta warn"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {s.caixaPorValidar.n} {s.caixaPorValidar.n === 1 ? 'movimento' : 'movimentos'} em caixa por validar ({fmtMT(s.caixaPorValidar.valor)})</div>}
-              {s.transversais !== 0 && !s.divisaoDefinida && <div className="g-alerta warn"><i className="ti ti-alert-triangle" aria-hidden="true"></i> Custos transversais ainda não divididos pelos departamentos</div>}
-              {s.totalPorReceber > 0 && <div className="g-alerta info"><i className="ti ti-clock-dollar" aria-hidden="true"></i> {fmtMT(s.totalPorReceber)} por receber de carros prontos ou entregues</div>}
+          {/* ── Resultado ── */}
+          <section className="ct-res">
+            <div className="ct-fact">
+              <span>Entrou neste mês</span>
+              <strong>{fmtMT(R.entrou)}</strong>
+              <small>O dinheiro que a oficina recebeu{I.cobrado > 0 ? ', com o IVA' : ''}.</small>
+              <small className="ct-fact-2">Facturado no mês: <b>{fmtMT(R.facturacao)}</b> ({R.carrosEntregues === 1 ? '1 carro entregue' : `${R.carrosEntregues} carros entregues`} e outras vendas, pagos ou ainda por receber).</small>
             </div>
-          )}
-
-          <div className="det-section-title">Por departamento</div>
-          <div className="g-depts">
-            {s.departamentos.map((d: any) => (
-              <div key={d.id} className="g-dept">
-                <div className="g-dept-top"><span className="g-dept-nome">{d.name}</span><span className={`g-val ${d.resultado < 0 ? 'neg' : d.resultado > 0 ? 'pos' : ''}`}>{fmtSinal(d.resultado)}</span></div>
-                <div className="g-dept-linhas">
-                  <span>Receitas {fmtMT(d.receitas)}</span>
-                  <span>Despesas {fmtMT(d.despesas)}</span>
-                  {s.divisaoDefinida && d.transversal !== 0 && <span>Transversais ({String(d.share).replace('.', ',')}%) {fmtMT(d.transversal)}</span>}
-                </div>
-              </div>
-            ))}
-            {s.transversais !== 0 && !s.divisaoDefinida && (
-              <div className="g-dept transv">
-                <div className="g-dept-top"><span className="g-dept-nome">Transversais (por dividir)</span><span className="g-val neg">{fmtSinal(-s.transversais)}</span></div>
+            <dl className="ct-conta">
+              {I.cobrado > 0
+                ? <div><dt>Receita sem IVA<small>entrou {fmtMT(R.entrou)}, menos {fmtMT(I.cobrado)} de IVA</small></dt><dd className="rev">{fmtMT(R.receita)}</dd></div>
+                : <div><dt>Receita<small>o que entrou neste mês</small></dt><dd className="rev">{fmtMT(R.receita)}</dd></div>}
+              <div><dt>Custos dos carros<small>peças e serviços lançados para carros{I.suportado > 0 ? ', sem o IVA que se recupera' : ''}</small></dt><dd className="cost">−{fmtMT(R.custosCarros)}</dd></div>
+              <div className="tot"><dt>Lucro</dt><dd>{semSinal(R.lucro)}</dd></div>
+              <div><dt>Despesas da oficina<small>salários, renda, consumíveis, combustível…</small></dt><dd className="cost">−{fmtMT(R.despesasOficina)}</dd></div>
+              <div className={`tot final ${R.lucroLiquido < 0 ? 'neg' : 'pos'}`}><dt>Lucro líquido</dt><dd>{semSinal(R.lucroLiquido)}</dd></div>
+            </dl>
+            <p className="hint">
+              Conta só o que foi pago ou recebido neste mês. O que está pendente fica de fora e passa para o mês em que for saldado.
+              {temIva ? ' O IVA dos lançamentos com o visto «IVA incluído» não é receita nem custo: está na conta do IVA, em baixo.' : ''}
+              {R.internos > 0 ? ` Movimentos internos (${fmtMT(R.internos)}) não contam.` : ''}
+            </p>
+            {d.equipa.n > 0 && (
+              <div className="banner i" style={{ marginTop: 10 }}>
+                {d.equipa.n === 1 ? '1 lançamento da equipa' : `${d.equipa.n} lançamentos da equipa`} ({fmtMT(d.equipa.valor)}) ainda {d.equipa.n === 1 ? 'não conta: está' : 'não contam: estão'} por confirmar.
               </div>
             )}
-          </div>
-          {!aDividir ? (
-            <button className="accomp-add" onClick={() => setADividir(Object.fromEntries(s.departamentos.map((d: any) => [d.id, d.share == null ? '' : String(d.share)])))}>
-              <i className="ti ti-chart-pie" aria-hidden="true"></i> {s.divisaoDefinida ? 'Alterar a divisão dos transversais' : 'Definir a divisão dos transversais'}
-            </button>
-          ) : (
-            <div className="card g-divisao">
-              <div className="lanc-nature" style={{ marginTop: 0, marginBottom: 8 }}>Que parte dos custos transversais (contabilista, etc.) cabe a cada departamento? Tem de somar 100%.</div>
-              {s.departamentos.map((d: any) => (
-                <div key={d.id} className="g-div-linha">
-                  <span>{d.name}</span>
-                  <input inputMode="decimal" value={aDividir[d.id] ?? ''} onChange={e => setADividir({ ...aDividir, [d.id]: e.target.value.replace(/[^\d.,]/g, '') })} placeholder="0" />
-                  <span>%</span>
-                </div>
-              ))}
-              <div className={`g-div-soma ${Math.abs(somaDivisao - 100) < 0.01 ? 'ok' : ''}`}>Total: {somaDivisao.toLocaleString('pt-PT')}%</div>
-              <div className="wf-nav" style={{ marginTop: 8 }}>
-                <button className="btn-ghost btn-sm" onClick={() => setADividir(null)}>Cancelar</button>
-                <button className="btn-primary btn-sm" onClick={guardarDivisao}>Guardar divisão</button>
+          </section>
+
+          {/* ── IVA do mês ── */}
+          {temIva && (
+            <section className="ct-sec-iva">
+              <h2 className="sec-title">IVA do mês</h2>
+              <div className="ct-iva-box">
+                <dl className="ct-conta">
+                  <div><dt>IVA cobrado aos clientes<small>dentro do que entrou</small></dt><dd>{fmtMT(I.cobrado)}</dd></div>
+                  <div><dt>IVA das compras<small>dentro do que se pagou; recupera-se</small></dt><dd>−{fmtMT(I.suportado)}</dd></div>
+                  <div className="tot ct-iva-saldo"><dt>{I.saldo < 0 ? 'A recuperar do Estado' : 'A entregar ao Estado'}</dt><dd>{fmtMT(Math.abs(I.saldo))}</dd></div>
+                  {I.entregue !== 0 && <div><dt>Entregue ao Estado neste mês<small>pagamentos de IVA lançados</small></dt><dd>{fmtMT(I.entregue)}</dd></div>}
+                </dl>
+                <p className="hint">
+                  {I.lancamentos === 0
+                    ? 'Nenhum lançamento deste mês tem o visto «IVA incluído». Marca-o nos que tinham IVA: toca em «IVA» na linha do lançamento, em baixo.'
+                    : `Só ${I.lancamentos === 1 ? 'entra o lançamento' : `entram os ${I.lancamentos} lançamentos`} com o visto «IVA incluído». Os outros contam por inteiro na receita e nos custos.`}
+                  {' '}Quando pagares o IVA, lança-o como movimento interno, na categoria «Entrega de IVA ao Estado», para não contar como despesa.
+                  {' '}É uma conta de gestão, pelo dinheiro que entrou e saiu; a declaração oficial faz-se pelas facturas, com o contabilista.
+                </p>
               </div>
-            </div>
+            </section>
           )}
 
-          {totalCusto > 0 && (
-            <>
-              <div className="det-section-title" style={{ marginTop: 18 }}>Para onde vai o dinheiro</div>
-              <div className="card">
-                <div className="g-fv-bar">
-                  {s.fixos > 0 && <div className="fx" style={{ width: `${s.fixos / totalCusto * 100}%` }} />}
-                  {s.variaveis > 0 && <div className="vr" style={{ width: `${s.variaveis / totalCusto * 100}%` }} />}
-                  {s.semNatureza > 0 && <div className="sn" style={{ width: `${s.semNatureza / totalCusto * 100}%` }} />}
+          {/* ── Por departamento ── */}
+          {deptos.length > 1 && (
+            <section className="ct-sec-dept">
+              <h2 className="sec-title">Por departamento</h2>
+              <div className="ct-meios ct-dept" role="table" aria-label="Receita, custos e lucro por departamento">
+                <div className="ct-meios-cab" role="row"><span role="columnheader">Valores em MT{temIva ? ', sem IVA' : ''}</span><span role="columnheader">Receita</span><span role="columnheader">Custos</span><span role="columnheader">Lucro</span></div>
+                {deptos.map((x: any) => (
+                  <div key={x.id} role="row">
+                    <span role="cell">{x.name}</span>
+                    <span role="cell">{semMT(x.receita)}</span>
+                    <span role="cell">{semMT(x.custos)}</span>
+                    <span role="cell" className={x.lucro < 0 ? 'cost' : x.lucro > 0 ? 'rev' : ''}>{semMT(x.lucro)}</span>
+                  </div>
+                ))}
+                {(geral.receita !== 0 || geral.custos !== 0) && (
+                  <div role="row">
+                    <span role="cell">Toda a oficina<small className="ct-dept-nota">despesas gerais</small></span>
+                    <span role="cell">{semMT(geral.receita)}</span>
+                    <span role="cell">{semMT(geral.custos)}</span>
+                    <span role="cell" className={geral.lucro < 0 ? 'cost' : geral.lucro > 0 ? 'rev' : ''}>{semMT(geral.lucro)}</span>
+                  </div>
+                )}
+                <div role="row" className="ct-dept-tot">
+                  <span role="cell">Lucro líquido</span><span role="cell"></span><span role="cell"></span>
+                  <span role="cell">{semMT(R.lucroLiquido)}</span>
                 </div>
-                <div className="g-fv-leg">
-                  <span><i className="dot fx" />Fixos {fmtMT(s.fixos)}</span>
-                  <span><i className="dot vr" />Variáveis {fmtMT(s.variaveis)}</span>
-                  {s.semNatureza > 0 && <span><i className="dot sn" />Sem categoria {fmtMT(s.semNatureza)}</span>}
-                </div>
-                <div className="g-grupos">
-                  {s.grupos.map((g: any) => (
-                    <div key={g.nome} className="g-grupo">
-                      <div className="g-grupo-top"><span>{g.nome}</span><span>{fmtMT(g.valor)}</span></div>
-                      <div className="g-grupo-bar"><div style={{ width: `${g.valor / maxGrupo * 100}%` }} /></div>
+              </div>
+              <p className="hint" style={{ marginTop: 6 }}>A receita e os custos directos de cada departamento, pelo dinheiro que entrou e saiu no mês. As despesas de toda a oficina ficam à parte, sem repartir.</p>
+            </section>
+          )}
+
+          {/* ── Por confirmar ── */}
+          <section className="ct-sec-confirmar">
+            <div className="parque-head">
+              <h2 className="sec-title">{vista === 'confirmar' ? `Por confirmar · ${d.porConfirmar}` : `Lançamentos do mês · ${d.entries.length}`}</h2>
+              <div className="seg seg-sm">
+                <button className={vista === 'confirmar' ? 'on' : ''} aria-pressed={vista === 'confirmar'} onClick={() => { setVista('confirmar'); setMeio('') }}>Por confirmar</button>
+                <button className={vista === 'todos' ? 'on' : ''} aria-pressed={vista === 'todos'} onClick={() => { setVista('todos'); setMeio('') }}>Todos</button>
+              </div>
+            </div>
+            <p className="hint" style={{ margin: '0 0 10px' }}>Confirma cada lançamento quando o conferires com a factura ou com o extracto. Toca num lançamento para o corrigir ou juntar a factura.</p>
+            {base.length > 0 && (meiosNaLista.length > 1 || semFactura > 0) && (
+              <div className="chips ct-filtros" role="group" aria-label="Filtrar">
+                <button className={`chip ${meio === '' ? 'on' : ''}`} aria-pressed={meio === ''} onClick={() => setMeio('')}>Todos · {base.length}</button>
+                {meiosNaLista.map(([k, l]) => (
+                  <button key={k} className={`chip ${meio === k ? 'on' : ''}`} aria-pressed={meio === k} onClick={() => setMeio(k)}>{l} · {base.filter((r: any) => r.payment_method === k).length}</button>
+                ))}
+                {semFactura > 0 && <button className={`chip ${meio === 'semfactura' ? 'on' : ''}`} aria-pressed={meio === 'semfactura'} onClick={() => setMeio('semfactura')}>Sem factura · {semFactura}</button>}
+              </div>
+            )}
+            {lista.length === 0 ? (
+              <div className="hoje-vazio"><i className="ti ti-circle-check" aria-hidden="true"></i> {vista === 'confirmar' ? (d.entries.length ? 'Está tudo confirmado neste mês.' : 'Sem lançamentos neste mês.') : 'Sem lançamentos neste mês.'}</div>
+            ) : (
+              <div className="lanc-recent">
+                {lista.map((r: any) => {
+                  const entra = r.revenue > 0
+                  return (
+                    <div key={r.id} className={`lanc-recent-row com-acoes ${r.counts_in_result === false ? 'neutral' : ''}`}>
+                      <button className="lanc-recent-main" onClick={() => onEdit(r)}>
+                        <span className="lanc-recent-desc">{r.category_name || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}</span>
+                        <span className="sub">{[r.description, r.counterparty, diaCurto(r.acct_date), r.payment_method ? LANC_METHOD_LABEL[r.payment_method] : null,
+                          r.has_receipt ? 'com factura' : 'sem factura', r.vat > 0 ? `inclui ${fmtMT(r.vat)} de IVA` : null,
+                          r.pending_review ? `lançado por ${r.created_by_name || 'equipa'}, ainda fora das contas` : null].filter(Boolean).join(' · ')}</span>
+                      </button>
+                      <div className="lanc-recent-fim">
+                        <span className={`lanc-recent-val ${r.counts_in_result === false ? 'neu' : entra ? 'rev' : 'cost'}`}>{entra ? '+' : '−'}{fmtMT(entra ? r.revenue : r.cost)}</span>
+                        <span className="ct-acoes">
+                          {r.has_receipt && <button className="ct-ver" onClick={() => verFactura(r.id)} aria-label="Ver factura" title="Ver factura"><i className="ti ti-file-invoice" aria-hidden="true"></i></button>}
+                          {r.counts_in_result !== false && (temIva || r.vat_included) && (
+                            <button className={`ct-ivab ${r.vat_included ? 'on' : ''}`} aria-pressed={!!r.vat_included} onClick={() => mudarIva(r)}
+                              title={r.vat_included ? 'O valor inclui IVA. Tocar para tirar o visto.' : 'Marcar que o valor inclui IVA'}>
+                              {r.vat_included && <i className="ti ti-check" aria-hidden="true"></i>}IVA<span className="sr-only">{r.vat_included ? ' incluído' : ' não incluído'}</span>
+                            </button>
+                          )}
+                          {r.validated
+                            ? <button className="ct-conf on" onClick={() => confirmar(r, false)} title="Tocar para desfazer"><i className="ti ti-check" aria-hidden="true"></i> Confirmado</button>
+                            : <button className="btn-validar" onClick={() => confirmar(r, true)}>Confirmar</button>}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            {porConfirmarVisiveis.length > 1 && (
+              <button className="accomp-add" disabled={busy} onClick={() => setAsk({
+                text: `Confirmar ${porConfirmarVisiveis.length} lançamentos?`,
+                detail: 'Faz isto só depois de os conferires com as facturas ou com o extracto. Podes desfazer um a um.',
+                yes: 'Confirmar todos', ids: porConfirmarVisiveis.map((r: any) => r.id) })}>
+                <i className="ti ti-checks" aria-hidden="true"></i> Confirmar os {porConfirmarVisiveis.length} que estão à vista
+              </button>
+            )}
+            {d.anteriores.length > 0 && (
+              <button className="ct-antigos" onClick={() => { setVista('confirmar'); setMes(d.anteriores[0].month) }}>
+                <i className="ti ti-alert-triangle" aria-hidden="true"></i>
+                <span>Ficou por confirmar de meses anteriores: {d.anteriores.map((a: any) => `${mesNome(a.month).toLowerCase()} (${a.n})`).join(', ')}.</span>
+                <strong>Ver</strong>
+              </button>
+            )}
+          </section>
+
+          {/* ── Por onde passou o dinheiro ── */}
+          {d.meios.length > 0 && (
+            <section className="ct-sec-meios">
+              <h2 className="sec-title">Por onde passou o dinheiro</h2>
+              <div className="ct-meios" role="table" aria-label="Entradas e saídas por meio de pagamento">
+                <div className="ct-meios-cab" role="row"><span role="columnheader">Meio</span><span role="columnheader">Entrou</span><span role="columnheader">Saiu</span></div>
+                {d.meios.slice().sort((a: any, b: any) => (b.entrou + b.saiu) - (a.entrou + a.saiu)).map((m: any) => (
+                  <div key={m.method} role="row">
+                    <span role="cell">{LANC_METHOD_LABEL[m.method] || 'Sem meio indicado'}{m.porConfirmar > 0 && <small>{m.porConfirmar} por confirmar</small>}</span>
+                    <span role="cell" className="rev">{m.entrou ? fmtMT(m.entrou) : '—'}</span>
+                    <span role="cell" className="cost">{m.saiu ? fmtMT(m.saiu) : '—'}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="hint" style={{ marginTop: 6 }}>Para conferir com o extracto do banco e com a caixa.</p>
+            </section>
+          )}
+
+          {/* ── Pendentes ── */}
+          <section className="ct-sec-receber">
+            <div className="parque-head">
+              <h2 className="sec-title">A receber · {fmtMT(d.aReceber.total)}</h2>
+            </div>
+            {d.aReceber.carros.length === 0 && d.aReceber.outros.length === 0
+              ? <div className="hoje-vazio"><i className="ti ti-circle-check" aria-hidden="true"></i> Ninguém deve nada à oficina neste momento.</div>
+              : (
+                <div className="lanc-recent">
+                  {d.aReceber.carros.map((c: any) => (
+                    <div key={c.id} className="lanc-recent-row">
+                      <button className="lanc-recent-main" onClick={() => onOpenOS(c.id)}>
+                        <span className="lanc-recent-desc">{c.plate || c.number}{c.customer ? ` · ${c.customer}` : ''}</span>
+                        <span className="sub">{[[c.brand, c.model].filter(Boolean).join(' '), c.status === 'delivered' ? (c.deliveredAt ? `entregue a ${diaCurto(c.deliveredAt)}` : 'entregue') : 'pronto, por levantar',
+                          c.recebido > 0 ? `já recebido ${fmtMT(c.recebido)} de ${fmtMT(c.total)}` : null].filter(Boolean).join(' · ')}</span>
+                      </button>
+                      <div className="lanc-recent-fim"><span className="lanc-recent-val">{fmtMT(c.falta)}</span></div>
                     </div>
                   ))}
+                  {d.aReceber.outros.map((r: any) => linhaPendente(r, true))}
+                </div>
+              )}
+            {d.aReceber.semRegisto.length > 0 && (
+              <div className="ct-semreg">
+                <p>{d.aReceber.semRegisto.length === 1 ? 'Há 1 carro fechado' : `Há ${d.aReceber.semRegisto.length} carros fechados`} em massa, sem registo de entrega, com valor por pagar
+                  ({fmtMT(d.aReceber.semRegisto.reduce((a: number, c: any) => a + c.falta, 0))}). Não {d.aReceber.semRegisto.length === 1 ? 'conta' : 'contam'} aqui. Se for dívida a sério, abre o carro e regista o pagamento quando ele chegar.</p>
+                <div className="chips">
+                  {d.aReceber.semRegisto.slice(0, 12).map((c: any) => <button key={c.id} className="chip" onClick={() => onOpenOS(c.id)}>{c.plate || c.number}</button>)}
                 </div>
               </div>
-            </>
-          )}
+            )}
+          </section>
 
-          {s.topCarros.length > 0 && (
-            <>
-              <div className="det-section-title" style={{ marginTop: 18 }}>Carros com mais margem <span className="opt-tag">pagos no mês</span></div>
-              <div className="lanc-recent">
-                {s.topCarros.map((c: any) => (
-                  <div key={c.id} className="lanc-recent-row click" onClick={() => onOpenOS(c.id)}>
-                    <div>
-                      <div className="lanc-recent-desc">{c.number}{c.plate ? ` · ${c.plate}` : ''}</div>
-                      <div className="sub">Cobrado {fmtMT(c.cobrado)} · gasto {fmtMT(c.gasto)}{c.gasto === 0 ? ' (sem gastos lançados)' : ''}</div>
-                    </div>
-                    <div className={`lanc-recent-val ${c.margem < 0 ? 'cost' : 'rev'}`}>{fmtSinal(c.margem)}</div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          {s.porReceber.length > 0 && (
-            <>
-              <div className="det-section-title" style={{ marginTop: 18 }}>Por receber</div>
-              <div className="lanc-recent">
-                {s.porReceber.map((c: any) => (
-                  <div key={c.id} className="lanc-recent-row click" onClick={() => onOpenOS(c.id)}>
-                    <div>
-                      <div className="lanc-recent-desc">{c.number}{c.plate ? ` · ${c.plate}` : ''}</div>
-                      <div className="sub">{[c.brand, c.model].filter(Boolean).join(' ')}{c.status ? ` · ${STATUS_LABEL[c.status] || c.status}` : ''}</div>
-                    </div>
-                    <div className="lanc-recent-val">{fmtMT(c.total)}</div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          <div className="g-mini">
-            <div className="g-mini-card"><i className="ti ti-car" aria-hidden="true"></i><div><strong>{s.naOficina}</strong><span>carros na oficina</span></div></div>
-            {s.internos > 0 && <div className="g-mini-card"><i className="ti ti-receipt" aria-hidden="true"></i><div><strong>{fmtMT(s.internos)}</strong><span>movimentos internos (fora do resultado)</span></div></div>}
-          </div>
-
-          <div className="det-section-title" style={{ marginTop: 18 }}>Últimos 6 meses</div>
-          <div className="card g-meses">
-            {s.meses.map((m: any) => (
-              <div key={m.month} className="g-mes-col" onClick={() => setMes(m.month)} title={fmtSinal(m.resultado)}>
-                <div className="g-mes-area">
-                  <div className={`g-mes-barra ${m.resultado < 0 ? 'neg' : 'pos'} ${m.month === mes ? 'atual' : ''}`}
-                    style={{ height: `${Math.max(m.temDados ? 4 : 0, Math.abs(m.resultado) / maxMes * 100)}%` }} />
-                </div>
-                <span>{new Date(Number(m.month.slice(0, 4)), Number(m.month.slice(5)) - 1, 1).toLocaleDateString('pt-PT', { month: 'short' }).replace('.', '')}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="det-section-title" style={{ marginTop: 18 }}>Movimentos do mês <span className="opt-tag">{movs.length}</span></div>
-          {movs.length === 0 ? <p className="hint">Sem movimentos neste mês.</p> : (
-            <div className="lanc-recent">
-              {movsVisiveis.map((r: any) => {
-                const entra = Number(r.revenue) > 0
-                const porValidar = r.payment_method === 'cash' && !r.validated
-                return (
-                  <div key={r.id} className={`lanc-recent-row ${r.counts_in_result === false ? 'neutral' : ''}`}>
-                    <div className="g-mov-main click" onClick={() => onEdit(r)}>
-                      <div className="lanc-recent-desc">{r.category_name || r.category || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">do carro</span>}</div>
-                      <div className="sub">{[r.description, r.department || (r.is_transversal ? 'Transversal' : null),
-                        r.payment_method ? LANC_METHOD_LABEL[r.payment_method] : null,
-                        r.entry_date ? new Date(r.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null].filter(Boolean).join(' · ')}</div>
-                    </div>
-                    <div className="g-mov-dir">
-                      <div className={`lanc-recent-val ${r.counts_in_result === false ? 'neu' : entra ? 'rev' : 'cost'}`}>{entra ? '+' : '−'}{fmtMT(entra ? r.revenue : r.cost)}</div>
-                      {r.payment_method === 'cash' && (
-                        <button className={`g-tic ${porValidar ? '' : 'on'}`} onClick={() => validar(r)}>
-                          <i className={`ti ${porValidar ? 'ti-circle' : 'ti-circle-check'}`} aria-hidden="true"></i> {porValidar ? 'validar' : 'validado'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
+          <section className="ct-sec-pagar">
+            <div className="parque-head">
+              <h2 className="sec-title">A pagar · {fmtMT(d.aPagar.total)}</h2>
             </div>
-          )}
-          {movs.length > 12 && <button className="accomp-add" onClick={() => setVerTodos(!verTodos)}>{verTodos ? 'Mostrar menos' : `Ver todos (${movs.length})`}</button>}
+            {grupos.length === 0
+              ? <div className="hoje-vazio"><i className="ti ti-circle-check" aria-hidden="true"></i> A oficina não deve nada neste momento.</div>
+              : grupos.map(g => (
+                <div key={g.nome} className="ct-grupo">
+                  <div className="ct-grupo-cab"><span>{g.nome}</span><strong>{fmtMT(g.total)}</strong></div>
+                  <div className="lanc-recent">{g.linhas.map(r => linhaPendente(r, false))}</div>
+                </div>
+              ))}
+            <p className="hint" style={{ marginTop: 8 }}>Os pendentes não entram nas contas de nenhum mês. Quando marcas «Paguei» ou «Recebi», passam a contar no mês desse dia.</p>
+          </section>
         </>
       )}
+      <ConfirmBox ask={ask} onYes={() => ask?.ids && confirmarVarios(ask.ids)} onNo={() => setAsk(null)} />
     </main>
   )
 }
@@ -6234,6 +6568,7 @@ function GastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: () =>
         <div><span>Gastaste</span><strong className="cost">{fmtMT(d.gasto)}</strong></div>
         <div><span>Fica</span><strong className={d.preco > 0 ? (fica < 0 ? 'cost' : 'rev') : ''}>{d.preco > 0 ? fmtSinal(fica) : '—'}</strong></div>
       </div>
+      {d.vatRate > 0 && <div className="lanc-nature" style={{ marginTop: 6 }}>Valores sem IVA.{d.ivaGastos > 0 ? ` Nas compras deste carro vão mais ${fmtMT(d.ivaGastos)} de IVA, que se recupera.` : ''}</div>}
       {d.recebido > 0 && <div className="lanc-nature" style={{ marginTop: 6 }}>Já recebido deste carro: {fmtMT(d.recebido)}</div>}
       {gastos.length === 0
         ? <p className="hint" style={{ margin: '10px 0 0' }}>Ainda não lançaste gastos para este carro.</p>
@@ -6244,11 +6579,11 @@ function GastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: () =>
                 <button className="lanc-recent-main" onClick={() => onEdit(e)}>
                   <span className="lanc-recent-desc">{e.category_name || '—'}</span>
                   <span className="sub">{[e.description, e.counterparty, e.entry_date ? new Date(e.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null,
-                    e.has_receipt ? 'com factura' : null, e.pending_review ? e.created_by_name : null].filter(Boolean).join(' · ')}</span>
+                    e.has_receipt ? 'com factura' : null, e.vat > 0 ? `inclui ${fmtMT(e.vat)} de IVA` : null, e.pending_review ? e.created_by_name : null].filter(Boolean).join(' · ')}</span>
                 </button>
                 <div className="lanc-recent-fim">
                   <span className="lanc-recent-val cost">−{fmtMT(e.cost)}</span>
-                  {e.pending_review && <span className="pill ph-quote">Por validar</span>}
+                  {e.is_open ? <span className="pill ph-quote">Por pagar</span> : e.pending_review && <span className="pill ph-quote">Por confirmar</span>}
                 </div>
               </div>
             ))}
@@ -6633,6 +6968,16 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
   const faseIdx = faltaQC ? 4 : Math.max(0, FASES6.findIndex(x => x.st.includes(jo.status)))
   const entregue = jo.status === 'delivered'
   const naEntrega = ['ready', 'quality_check', 'delivered'].includes(jo.status)
+  // O carro já cá esteve: ainda dentro da garantia da última entrega, ou terminada há menos de um ano
+  // (para lá disso já não ajuda ninguém). Vê-se no dia em que voltou, com os km com que entrou.
+  const garAnt = (() => {
+    const v = data?.visitaAnterior
+    if (!v || entregue || jo.status === 'cancelled') return null
+    const e = garantiaEstado(v.warranty_until, v.warranty_km_until, jo.received_at || jo.created_at, jo.km_entry)
+    if (!e) return null
+    const haUmAno = Date.now() - new Date(v.delivered_at).getTime() > 365 * 86400000
+    return !e.activa && haUmAno ? null : e
+  })()
   const temOrc = podePreco || podeGerirOS
   const abaInicial = faseIdx <= 1 ? 'diag' : naEntrega ? 'entrega' : (faseIdx === 2 && temOrc) ? 'orc' : 'trabalho'
   const aba = tab || abaInicial
@@ -6727,6 +7072,17 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
           {!entregue && faseIdx < 5 && <span>A seguir: {FASES6[faseIdx + 1].l}</span>}
         </div>
       </header>
+
+      {garAnt && (
+        <div className={`gar-aviso ${garAnt.activa ? '' : 'fim'}`} role="status">
+          <i className={`ti ${garAnt.activa ? 'ti-shield-check' : 'ti-shield-off'}`} aria-hidden="true"></i>
+          <div>
+            <strong>Este carro saiu daqui a {dataPt(dataLocal(new Date(data.visitaAnterior.delivered_at)))} ({data.visitaAnterior.number}).</strong>
+            <p>{garAnt.txt}{garAnt.activa ? ' Antes de orçamentar, confirma se a queixa de agora tem a ver com esse trabalho.' : ''}</p>
+          </div>
+          {onOpenEntry && <button className="btn-ghost btn-sm" onClick={() => onOpenEntry(data.visitaAnterior.id)}>Ver essa visita</button>}
+        </div>
+      )}
 
       <div className="carro-tabs" role="tablist">
         {ABAS.map(([k, l, n]) => (
@@ -6847,7 +7203,17 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
         {/* ── ENTREGA ─────────────────────────────────────── */}
         {aba === 'entrega' && (
           <>
-            {entregue && <div className="os-done-box"><i className="ti ti-flag-check" aria-hidden="true"></i><div><strong>Finalizada / entregue.</strong></div></div>}
+            {entregue && (
+              <div className="os-done-box">
+                <i className="ti ti-flag-check" aria-hidden="true"></i>
+                <div>
+                  <strong>Finalizada / entregue.</strong>
+                  {jo.delivered_at && <p>Entregue a {dataPt(dataLocal(new Date(jo.delivered_at)))}{jo.km_exit != null ? `, com ${kmPt(jo.km_exit)}` : ''}.</p>}
+                  {jo.warranty_until && <p>Garantia de mão-de-obra até {dataPt(jo.warranty_until)}{jo.warranty_km_until != null ? ` ou aos ${kmPt(jo.warranty_km_until)}` : ''}, o que vier primeiro.</p>}
+                  {jo.warranty_parts_until && <p>Garantia das peças novas até {dataPt(jo.warranty_parts_until)}.</p>}
+                </div>
+              </div>
+            )}
             {!naEntrega && (
               <div className="start-qc-box">
                 <div className="start-qc-txt">
@@ -6903,11 +7269,11 @@ function MeusGastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: (
             <div key={r.id} className="lanc-recent-row">
               <button className="lanc-recent-main" onClick={() => r.pending_review && onEdit(r)}>
                 <span className="lanc-recent-desc">{r.category_name || '—'}</span>
-                <span className="sub">{[r.description, r.entry_date ? new Date(r.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null, r.has_receipt ? 'com factura' : 'sem factura'].filter(Boolean).join(' · ')}</span>
+                <span className="sub">{[r.description, r.entry_date ? new Date(r.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null, r.has_receipt ? 'com factura' : 'sem factura', r.vat_included ? 'IVA incluído' : null].filter(Boolean).join(' · ')}</span>
               </button>
               <div className="lanc-recent-fim">
                 <span className={`lanc-recent-val ${Number(r.revenue) > 0 ? 'rev' : 'cost'}`}>{Number(r.revenue) > 0 ? '+' : '−'}{fmtMT(Number(r.revenue) > 0 ? r.revenue : r.cost)}</span>
-                <span className={`pill ${r.pending_review ? 'ph-quote' : 'ph-working'}`}>{r.pending_review ? 'Por validar' : 'Validado'}</span>
+                <span className={`pill ${r.is_open || r.pending_review ? 'ph-quote' : 'ph-working'}`}>{r.is_open ? (Number(r.revenue) > 0 ? 'Por receber' : 'Por pagar') : r.pending_review ? 'Por confirmar' : 'Confirmado'}</span>
               </div>
             </div>
           ))}
@@ -6921,7 +7287,7 @@ function MeusGastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: (
 // ── EQUIPA — quem entra na app e com que papel (só o dono) ───
 const PAPEL_DESC: Record<string, string> = {
   owner: 'Vê e faz tudo: dinheiro, preços, equipa e definições.',
-  manager: 'Gere os carros, o controlo de qualidade e as entregas. Lança gastos, que ficam por validar.',
+  manager: 'Gere os carros, o controlo de qualidade e as entregas. Lança gastos, que ficam por confirmar.',
   reception: 'Dá entrada aos carros, trata das marcações e regista pagamentos.',
   technician: 'Vê os carros e trabalha nos serviços que lhe são atribuídos.',
   store_seller: 'Trabalha na loja: vendas e stock.',
@@ -7089,12 +7455,60 @@ function Definicoes() {
   const [busy, setBusy] = useState(false)
   const [nova, setNova] = useState<any>(null)
   const [verInactivas, setVerInactivas] = useState(false)
+  // Termos e condições: versões por tipo de texto, com um rascunho de cada vez.
+  const [termos, setTermos] = useState<any[]>([])
+  const [rasc, setRasc] = useState<Record<string, { id?: string; version: string; content: string } | null>>({})
+  const [verTexto, setVerTexto] = useState<Record<string, boolean>>({})
+  const [ask, setAsk] = useState<any>(null)
   const falha = (e: any, t: string) => setMsg({ kind: 'err', text: e?.message || t })
   const loadCats = () => { if (podeCats) api('/api/v1/settings/categories').then(r => setCats(r.categories || [])).catch(() => {}) }
+  const loadTermos = async () => {
+    try {
+      const r = await api('/api/v1/settings/terms')
+      setTermos(r.kinds || [])
+      setRasc(Object.fromEntries((r.kinds || []).map((k: any) => [k.kind, k.draft ? { id: k.draft.id, version: k.draft.version, content: k.draft.content } : null])))
+    } catch { /* sem permissão ou sem rede: a secção não aparece */ }
+  }
   useEffect(() => {
     api('/api/v1/settings/workshop').then(r => setW({ ...r.workshop, brand_primary_color: r.workshop?.brand_primary_color || '#5B6470' })).catch((e: any) => falha(e, 'Não foi possível carregar as definições.'))
-    loadCats()
+    loadCats(); loadTermos()
   }, [])
+
+  // «1.1» → «1.2». Sem versão em vigor, começa em 1.0.
+  const proxVersao = (v?: string) => { if (!v) return '1.0'; const p = v.split('.'); const u = parseInt(p[p.length - 1], 10); p[p.length - 1] = String((isNaN(u) ? 0 : u) + 1); return p.join('.') }
+  const prepararVersao = (k: any) => setRasc(r => ({ ...r, [k.kind]: { version: proxVersao(k.active?.version), content: k.active?.content || '' } }))
+  const guardarRasc = async (k: any, silencioso = false): Promise<string | null> => {
+    const r = rasc[k.kind]; if (!r) return null
+    if (!/^\d{1,3}(\.\d{1,3}){0,2}$/.test(r.version.trim())) { setMsg({ kind: 'err', text: 'O número da versão é do género 1.2.' }); return null }
+    if (r.content.trim().length < 40) { setMsg({ kind: 'err', text: 'Escreve o texto dos termos.' }); return null }
+    setBusy(true)
+    try {
+      const body = JSON.stringify({ kind: k.kind, version: r.version.trim(), content: r.content })
+      const x = r.id ? await api(`/api/v1/settings/terms/${r.id}`, { method: 'PATCH', body }) : await api('/api/v1/settings/terms', { method: 'POST', body })
+      const id = r.id || x?.id
+      if (!silencioso) { setMsg({ kind: 'ok', text: 'Rascunho guardado. Ainda não está em vigor.' }); await loadTermos() }
+      return id || null
+    } catch (e: any) { falha(e, 'Não foi possível guardar o rascunho.'); return null }
+    finally { setBusy(false) }
+  }
+  const activarRasc = async (k: any) => {
+    setAsk(null)
+    const id = await guardarRasc(k, true)      // activa-se o que está escrito no ecrã
+    if (!id) return
+    setBusy(true)
+    try {
+      await api(`/api/v1/settings/terms/${id}/activate`, { method: 'POST' })
+      setMsg({ kind: 'ok', text: `Versão ${rasc[k.kind]?.version} em vigor. É a que os clientes assinam a partir de agora.` }); await loadTermos()
+    } catch (e: any) { falha(e, 'Não foi possível activar.'); await loadTermos() }
+    finally { setBusy(false) }
+  }
+  const apagarRasc = async (k: any) => {
+    setAsk(null)
+    const r = rasc[k.kind]
+    if (r?.id) { try { await api(`/api/v1/settings/terms/${r.id}`, { method: 'DELETE' }) } catch (e: any) { falha(e, 'Não foi possível apagar o rascunho.'); return } }
+    setMsg({ kind: 'ok', text: 'Rascunho apagado.' }); await loadTermos()
+  }
+  const prazo = (v: any) => { const n = parseInt(String(v ?? ''), 10); return isNaN(n) || n <= 0 ? null : n }
 
   const guardar = async () => {
     setBusy(true); setMsg(null)
@@ -7106,6 +7520,8 @@ function Definicoes() {
         laborRate: Math.max(0, parseFloat(String(w.labor_rate ?? 0)) || 0),
         vatRate: Math.min(50, Math.max(0, parseFloat(String(w.vat_rate ?? 0)) || 0)),
         ppiRequireStates: w.ppi_require_states !== false, ppiEvidence: w.ppi_evidence || 'bad_fair',
+        warrantyLaborDays: prazo(w.warranty_labor_days), warrantyLaborKm: prazo(w.warranty_labor_days) ? prazo(w.warranty_labor_km) : null,
+        warrantyPartsMonths: prazo(w.warranty_parts_months),
         quoteReminders: (w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')).split('\n').map((x: string) => x.trim()).filter((x: string) => x.length >= 2).slice(0, 12),
         staleDays: Math.min(60, Math.max(1, parseInt(String(w.stale_days ?? 3), 10) || 3)) }) })
       // aplica já o nome e a cor a esta sessão (os outros apanham na próxima entrada)
@@ -7206,6 +7622,17 @@ function Definicoes() {
                   <option value="none">Não pedir</option>
                 </select>
               </div>
+              <div className="regra" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 8 }}>
+                <div><strong>Garantia da mão-de-obra</strong><span>Dias ou quilómetros depois da entrega, o que vier primeiro. Fica escrita em cada entrega, a contar do dia e dos quilómetros de saída, e o cliente toma conhecimento dela ao assinar a entrada. Os quilómetros são opcionais. Deixa os dias vazios se a oficina não indica garantia.</span></div>
+                <div className="dias-in">
+                  <input type="number" min={0} max={3650} inputMode="numeric" aria-label="Garantia da mão-de-obra, em dias" value={w.warranty_labor_days ?? ''} onChange={e => setW({ ...w, warranty_labor_days: e.target.value })} /><span>dias ou</span>
+                  <input type="number" min={0} step={500} inputMode="numeric" aria-label="Garantia da mão-de-obra, em quilómetros" style={{ width: 92 }} value={w.warranty_labor_km ?? ''} onChange={e => setW({ ...w, warranty_labor_km: e.target.value })} /><span>km</span>
+                </div>
+              </div>
+              <div className="regra">
+                <div><strong>Garantia das peças novas</strong><span>Contra defeito de fabrico. Se mudares estes prazos, actualiza também a cláusula de garantia nos Termos, mais abaixo.</span></div>
+                <div className="dias-in"><input type="number" min={0} max={240} inputMode="numeric" aria-label="Garantia das peças novas, em meses" value={w.warranty_parts_months ?? ''} onChange={e => setW({ ...w, warranty_parts_months: e.target.value })} /><span>meses</span></div>
+              </div>
               <div className="regra">
                 <div><strong>Prazo dos pendentes parados</strong><span>Ao fim de quantos dias sem movimento a app começa a insistir com a gestão (carros, marcações e entradas por acabar).</span></div>
                 <div className="dias-in"><input type="number" min={1} max={60} aria-label="Dias até um pendente contar como parado" value={w.stale_days ?? 3} onChange={e => setW({ ...w, stale_days: e.target.value })} /><span>dias</span></div>
@@ -7217,6 +7644,52 @@ function Definicoes() {
             </div>
             <div className="lanc-acoes"><button className="btn-primary lanc-guardar" disabled={busy || !(w.name || '').trim()} onClick={guardar}>{busy ? 'A guardar…' : 'Guardar definições'}</button></div>
           </div>
+
+          {termos.length > 0 && (
+            <div className="lanc-card termos-card" style={{ marginTop: 16 }}>
+              <h2 className="sec-title">Termos e condições</h2>
+              <p className="hint" style={{ margin: '0 0 4px' }}>O texto que o cliente lê e assina na entrada do carro. Uma versão nova fica em rascunho até a activares. As entradas já assinadas mantêm a versão que assinaram.</p>
+              {termos.map((k: any) => {
+                const r = rasc[k.kind]
+                return (
+                  <div key={k.kind} className="termo">
+                    <div className="termo-cab">
+                      <strong>{k.label}</strong>
+                      <span>{k.active ? `Em vigor: versão ${k.active.version}${k.active.activated_at ? `, desde ${dataPt(dataLocal(new Date(k.active.activated_at)))}` : ''}` : 'Sem texto em vigor'}</span>
+                    </div>
+                    {k.active && (
+                      <button className="btn-ghost btn-sm" aria-expanded={!!verTexto[k.kind]} onClick={() => setVerTexto(v => ({ ...v, [k.kind]: !v[k.kind] }))}>
+                        <i className={`ti ${verTexto[k.kind] ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i> {verTexto[k.kind] ? 'Esconder o texto em vigor' : 'Ver o texto em vigor'}
+                      </button>
+                    )}
+                    {k.active && verTexto[k.kind] && <div className="tc-scroll termo-texto">{k.active.content}</div>}
+                    {r ? (
+                      <div className="termo-rasc">
+                        <div className="termo-aviso"><i className="ti ti-pencil" aria-hidden="true"></i>
+                          <span><strong>Rascunho. Ainda não está em vigor.</strong> {k.active ? `Os clientes continuam a assinar a versão ${k.active.version} até activares esta.` : 'Só passa a ser assinado pelos clientes depois de o activares.'}</span>
+                        </div>
+                        <label className="fl" htmlFor={`tv-${k.kind}`}>Versão</label>
+                        <input id={`tv-${k.kind}`} style={{ width: 110 }} value={r.version} onChange={e => setRasc(x => ({ ...x, [k.kind]: { ...r, version: e.target.value } }))} placeholder="1.2" />
+                        <label className="fl" htmlFor={`tt-${k.kind}`} style={{ marginTop: 10 }}>Texto</label>
+                        <textarea id={`tt-${k.kind}`} className="termo-edit" rows={16} value={r.content} onChange={e => setRasc(x => ({ ...x, [k.kind]: { ...r, content: e.target.value } }))} />
+                        <div className="termo-acoes">
+                          <button className="btn-factura" disabled={busy} onClick={() => guardarRasc(k)}>Guardar rascunho</button>
+                          <button className="btn-primary" disabled={busy} onClick={() => setAsk({
+                            text: `Pôr a versão ${r.version} em vigor?`,
+                            detail: 'A partir de agora é este o texto que os clientes lêem e assinam na entrada. As entradas já assinadas mantêm a versão que assinaram. Depois de activada, esta versão deixa de poder ser editada.',
+                            yes: 'Pôr em vigor', run: () => activarRasc(k) })}>Activar</button>
+                        </div>
+                        <button className="btn-ghost btn-sm lanc-del termo-apagar" disabled={busy} onClick={() => setAsk({ text: 'Apagar este rascunho?', detail: 'O texto em vigor não muda.', danger: true, yes: 'Apagar rascunho', run: () => apagarRasc(k) })}><i className="ti ti-trash" aria-hidden="true"></i> Apagar rascunho</button>
+                      </div>
+                    ) : (
+                      <button className="chip chip-mais" style={{ marginTop: 10 }} onClick={() => prepararVersao(k)}><i className="ti ti-plus" aria-hidden="true"></i> {k.active ? 'Preparar versão nova' : 'Escrever os termos'}</button>
+                    )}
+                    {k.history?.length > 0 && <p className="lanc-nature" style={{ marginTop: 8 }}>Versões anteriores: {k.history.map((h: any) => `${h.version}${h.uses ? ` (${h.uses} ${h.uses === 1 ? 'entrada assinada' : 'entradas assinadas'})` : ''}`).join(', ')}.</p>}
+                  </div>
+                )
+              })}
+            </div>
+          )}
 
           {podeCats && (
             <div className="lanc-card" style={{ marginTop: 16 }}>
@@ -7278,6 +7751,7 @@ function Definicoes() {
           )}
         </>
       )}
+      <ConfirmBox ask={ask} onYes={() => ask?.run?.()} onNo={() => setAsk(null)} />
     </main>
   )
 }
@@ -8169,102 +8643,417 @@ function Tasks({ onBack, isOwner, myId }: { onBack: () => void; isOwner: boolean
   )
 }
 
-// ── Bootstrap ────────────────────────────────────────────────
-// ══ PÁGINA PÚBLICA do relatório PPI (sem login) ══════════════
-// Site read-only, bonito, acessível por link. Só dados seguros —
-// estado do carro e fotos, nunca dados do cliente. Marca discreta
-// da plataforma no rodapé.
+// ── RELATÓRIO PÚBLICO DO PPI (v113) ───────────────────────────
+// A página que o cliente abre pelo link, quase sempre no telemóvel.
+// Primeiro o que tem problema, com fotos e notas; depois o mapa de
+// tudo o que foi verificado. Nunca mostra dados pessoais do cliente.
+const RL_EST: Record<string, { nome: string; ic: string }> = {
+  mau: { nome: 'Mau', ic: 'ti-x' }, aceitavel: { nome: 'Aceitável', ic: 'ti-exclamation-mark' },
+  bom: { nome: 'Bom', ic: 'ti-check' }, na: { nome: 'Não se aplica', ic: 'ti-minus' },
+}
+const rlData = (d: any) => d ? new Date(d).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+// Texto legível por cima da cor da oficina, seja ela clara ou escura.
+const rlClara = (hex: string) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false
+  const n = parseInt(m[1], 16)
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150
+}
+const rlFotosDe = (pt: any): string[] => pt.respostas.filter((r: any) => r.type !== 'file').flatMap((r: any) => [r.url, ...(r.extras || [])].filter(Boolean))
+
+function RlEstado({ e }: { e: string }) {
+  const x = RL_EST[e]; if (!x) return null
+  return <span className={`rl-est e-${e}`}><i className={`ti ${x.ic}`} aria-hidden="true"></i>{x.nome}</span>
+}
+
+// O detalhe de um ponto: notas, medições, fotografias e ficheiros.
+function RlDetalhe({ pt, onFoto }: { pt: any; onFoto: (url: string) => void }) {
+  const notas = pt.respostas.filter((r: any) => r.text)
+  const medidas = pt.respostas.filter((r: any) => r.number != null)
+  const estados = pt.respostas.filter((r: any) => r.state)
+  const fotos = rlFotosDe(pt)
+  const fich: string[] = pt.respostas.filter((r: any) => r.type === 'file').flatMap((r: any) => [r.url, ...(r.extras || [])].filter(Boolean))
+  if (!notas.length && !medidas.length && !fotos.length && !fich.length && estados.length <= 1) return null
+  return (
+    <div className="rl-det">
+      {estados.length > 1 && <dl className="rl-med">{estados.map((r: any, k: number) => <div key={k}><dt>{r.label}</dt><dd><RlEstado e={r.state} /></dd></div>)}</dl>}
+      {notas.map((r: any, k: number) => (
+        <p key={k} className="rl-nota">{!/^(notas?|observa)/i.test(r.label || '') && <span className="rl-nota-rot">{r.label}: </span>}{r.text}</p>
+      ))}
+      {medidas.length > 0 && (
+        <dl className="rl-med">{medidas.map((r: any, k: number) => <div key={k}><dt>{r.label}</dt><dd>{Number(r.number).toLocaleString('pt-PT')}{r.unit ? ` ${r.unit}` : ''}</dd></div>)}</dl>
+      )}
+      {fotos.length > 0 && (
+        <div className="rl-fotos">
+          {fotos.map((u, k) => (
+            <button key={k} className="rl-foto" onClick={() => onFoto(u)} aria-label={`Ver fotografia ${k + 1} de ${pt.name}`}><img src={u} alt="" loading="lazy" /></button>
+          ))}
+        </div>
+      )}
+      {fich.map((u, k) => (
+        <a key={k} className="rl-fich" href={u} target="_blank" rel="noreferrer"><i className="ti ti-file-text" aria-hidden="true"></i>Abrir ficheiro{fich.length > 1 ? ` ${k + 1}` : ''}</a>
+      ))}
+    </div>
+  )
+}
+
 function PublicReport({ token }: { token: string }) {
+  const base = (import.meta as any).env?.VITE_API_URL || ''
   const [data, setData] = useState<any>(null)
   const [state, setState] = useState<'loading' | 'ok' | 'expired' | 'error'>('loading')
+  const [abertas, setAbertas] = useState<Record<string, boolean>>({})
+  const [soProb, setSoProb] = useState(false)
+  const [lb, setLb] = useState<number | null>(null)
+  const [destaque, setDestaque] = useState<string | null>(null)
+  const [fixo, setFixo] = useState(false)
+  const [pedido, setPedido] = useState<'fechado' | 'aberto' | 'a-enviar' | 'enviado'>('fechado')
+  const [form, setForm] = useState({ name: '', phone: '', note: '' })
+  const [pedErro, setPedErro] = useState<string | null>(null)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const toque = useRef<number | null>(null)
 
   useEffect(() => {
-    const base = (import.meta as any).env?.VITE_API_URL || ''
     fetch(`${base}/api/v1/public/ppi/${token}`)
       .then(async r => {
         if (r.status === 410) { setState('expired'); return null }
         if (!r.ok) { setState('error'); return null }
         return r.json()
       })
-      .then(d => { if (d) { setData(d); setState('ok') } })
+      .then(d => {
+        if (!d) return
+        // Abre já as secções que têm alguma coisa a assinalar.
+        const ab: Record<string, boolean> = {}
+        for (const s of (d.sections || [])) if (s.points.some((p: any) => p.state === 'mau' || p.state === 'aceitavel')) ab[s.id] = true
+        setAbertas(ab); setData(d); setState('ok')
+        if (d.repairRequestedAt) setPedido('enviado')
+        document.title = `Inspeção ${d.vehicle?.plate || ''} — ${d.tenant?.name || 'Oficina'}`
+      })
       .catch(() => setState('error'))
   }, [token])
 
-  const nivel = (l: string) => l === 'basic' ? 'Básico' : l === 'standard' ? 'Standard' : 'Premium'
-  const stLabel: Record<string, string> = { bom: 'Bom', aceitavel: 'Aceitável', mau: 'Mau', na: 'N.A.' }
-  const stCls: Record<string, string> = { bom: 'pr-bom', aceitavel: 'pr-acc', mau: 'pr-mau', na: 'pr-na' }
+  useEffect(() => {
+    const f = () => setFixo(window.scrollY > 460)
+    window.addEventListener('scroll', f, { passive: true })
+    return () => window.removeEventListener('scroll', f)
+  }, [])
 
-  if (state === 'loading') return <div className="pr-wrap"><div className="pr-center">A carregar relatório…</div></div>
-  if (state === 'expired') return <div className="pr-wrap"><div className="pr-center"><i className="ti ti-clock-off" aria-hidden="true" style={{ fontSize: 40, color: '#9CA3AF' }}></i><h2>Este link expirou</h2><p>O relatório já não está disponível. Contacta a oficina para um novo acesso.</p></div></div>
-  if (state === 'error' || !data) return <div className="pr-wrap"><div className="pr-center"><i className="ti ti-alert-circle" aria-hidden="true" style={{ fontSize: 40, color: '#DC2626' }}></i><h2>Relatório não encontrado</h2><p>O link pode estar incorreto.</p></div></div>
+  const secs: any[] = data?.sections || []
+  // Uma secção só de fotografias (as fotos de referência) mostra-se como galeria.
+  const eGaleria = (s: any) => s.points.every((p: any) => !p.state && p.respostas.length > 0
+    && p.respostas.every((r: any) => r.type !== 'file' && !r.text && r.number == null && (r.url || (r.extras || []).length)))
+  const galerias = secs.filter(eGaleria), normais = secs.filter(s => !eGaleria(s))
+  const pontos: any[] = normais.flatMap(s => s.points.filter((p: any) => p.state).map((p: any) => ({ ...p, sec: s })))
+  const conta = (e: string) => pontos.filter(p => p.state === e).length
+  const nMau = conta('mau'), nAcc = conta('aceitavel'), nBom = conta('bom'), nNa = conta('na')
+  const fotos: { url: string; titulo: string; sec: string }[] = secs.flatMap(s => s.points.flatMap((p: any) => rlFotosDe(p).map(u => ({ url: u, titulo: p.name, sec: s.name }))))
+  const capa = galerias[0] ? fotos.find(f => f.sec === galerias[0].name) : undefined
+  const abrirFoto = (url: string) => { const i = fotos.findIndex(f => f.url === url); if (i >= 0) setLb(i) }
+  const mover = (d: number) => setLb(i => i == null || !fotos.length ? i : (i + d + fotos.length) % fotos.length)
 
-  const brand = data.tenant?.brand || '#1B7A3D'
-  const v = data.vehicle
+  useEffect(() => {
+    if (lb == null) return
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setLb(null); else if (e.key === 'ArrowRight') mover(1); else if (e.key === 'ArrowLeft') mover(-1) }
+    document.addEventListener('keydown', k)
+    const antes = document.body.style.overflow; document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', k); document.body.style.overflow = antes }
+  }, [lb == null, fotos.length])
+
+  if (state === 'loading') return <div className="rl"><div className="rl-estado-pag">A abrir o relatório…</div></div>
+  if (state === 'expired') return (
+    <div className="rl"><div className="rl-estado-pag">
+      <h1>Este link já não está disponível</h1>
+      <p>O relatório tinha um prazo e esse prazo terminou. Peça um novo link à oficina que fez a inspeção.</p>
+    </div></div>
+  )
+  if (state === 'error' || !data) return (
+    <div className="rl"><div className="rl-estado-pag">
+      <h1>Não encontrámos este relatório</h1>
+      <p>Confirme se o link está completo. Se continuar sem abrir, peça à oficina para o enviar outra vez.</p>
+    </div></div>
+  )
+
+  const v = data.vehicle, of = data.tenant || {}
+  const brand = /^#[0-9a-f]{6}$/i.test(of.brand || '') ? of.brand : '#1E8E4E'
+  const clara = rlClara(brand)
+  const nivel = data.level === 'basic' ? 'PPI Básico' : data.level === 'standard' ? 'PPI Standard' : 'PPI Premium'
+  const combust: Record<string, string> = { gasolina: 'Gasolina', diesel: 'Diesel', hibrido: 'Híbrido', eletrico: 'Elétrico' }
+  const tracc: Record<string, string> = { '2wd': '2 rodas motrizes', '4x4_desligavel': '4x4 desligável', '4x4_permanente': '4x4 permanente' }
+  const verificados = nMau + nAcc + nBom
+  const frase = (() => {
+    if (!pontos.length) return 'Este relatório reúne os registos feitos durante a inspeção.'
+    if (nMau + nAcc === 0) return `Verificámos ${verificados} ${verificados === 1 ? 'ponto' : 'pontos'} e ${verificados === 1 ? 'está' : 'estão todos'} em bom estado.`
+    const partes: string[] = []
+    if (nMau) partes.push(`${nMau} ${nMau === 1 ? 'tem um problema' : 'têm problemas'}`)
+    if (nAcc) partes.push(`${nAcc} ${nAcc === 1 ? 'merece' : 'merecem'} atenção`)
+    if (nBom) partes.push(`${nBom} ${nBom === 1 ? 'está' : 'estão'} em bom estado`)
+    const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0]
+    return `Verificámos ${verificados} pontos: ${lista}.`
+  })()
+  const problemas = pontos.filter(p => p.state === 'mau'), vigiar = pontos.filter(p => p.state === 'aceitavel')
+  const dias = data.expiresAt ? Math.ceil((new Date(data.expiresAt).getTime() - Date.now()) / 86400000) : null
+
+  const irSeccao = (sid: string) => {
+    setSoProb(false); setAbertas(a => ({ ...a, [sid]: true }))
+    setTimeout(() => document.getElementById(`rl-sec-${sid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }
+  const irPonto = (sid: string, pid: string) => {
+    setSoProb(false); setAbertas(a => ({ ...a, [sid]: true })); setDestaque(pid)
+    setTimeout(() => document.getElementById(`rl-pt-${pid}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80)
+    setTimeout(() => setDestaque(d => d === pid ? null : d), 2600)
+  }
+  const visiveis = (s: any) => soProb ? s.points.filter((p: any) => p.state === 'mau' || p.state === 'aceitavel') : s.points
+  const resumoSec = (s: any): { txt: string; prob: boolean } => {
+    const m = s.points.filter((p: any) => p.state === 'mau').length, a = s.points.filter((p: any) => p.state === 'aceitavel').length
+    if (m || a) return { txt: [m ? `${m} Mau` : '', a ? `${a} Aceitável` : ''].filter(Boolean).join(', '), prob: m > 0 }
+    if (s.points.some((p: any) => p.state === 'bom')) return { txt: 'Tudo em bom estado', prob: false }
+    return { txt: `${s.points.length} ${s.points.length === 1 ? 'registo' : 'registos'}`, prob: false }
+  }
+  const todasAbertas = normais.length > 0 && normais.every(s => abertas[s.id])
+
+  const partilhar = async () => {
+    const url = window.location.href
+    if ((navigator as any).share) { try { await (navigator as any).share({ title: document.title, url }) } catch { /* a pessoa fechou a partilha */ } return }
+    try { await navigator.clipboard.writeText(url); setAviso('Link copiado.') } catch { setAviso(url) }
+    setTimeout(() => setAviso(null), 3000)
+  }
+  const pedir = async () => {
+    if (form.name.trim().length < 2 || form.phone.replace(/\D/g, '').length < 6) { setPedErro('Escreva o seu nome e um telefone para a oficina lhe ligar.'); return }
+    setPedido('a-enviar'); setPedErro(null)
+    try {
+      const r = await fetch(`${base}/api/v1/public/ppi/${token}/repair-request`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: form.name, phone: form.phone, note: form.note.trim() || null }) })
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || '') }
+      setPedido('enviado')
+    } catch (e: any) {
+      setPedido('aberto')
+      setPedErro(e?.message || `Não foi possível enviar o pedido. Tente outra vez${of.phone ? ` ou ligue para o ${of.phone}` : ''}.`)
+    }
+  }
+
+  const itemProblema = (p: any) => (
+    <article key={p.id} className={`rl-item e-${p.state}`}>
+      <RlEstado e={p.state} />
+      <h3>{p.name}</h3>
+      <p className="rl-item-sec">{p.sec.name}</p>
+      <RlDetalhe pt={p} onFoto={abrirFoto} />
+    </article>
+  )
+  let nCel = 0
+  const fAct = lb != null ? fotos[lb] : null
 
   return (
-    <div className="pr-wrap" style={{ ['--pr-brand' as any]: brand }}>
-      <header className="pr-header">
-        {data.tenant?.logo && <img src={data.tenant.logo} alt="" className="pr-logo" />}
-        <div className="pr-tenant">{data.tenant?.name || 'Oficina'}</div>
-        <div className="pr-sub">Relatório de Inspeção Pré-Compra</div>
-      </header>
-
-      <div className="pr-card pr-hero">
-        <div className="pr-plate">{v.plate}</div>
-        <div className="pr-veh">{v.brand} {v.model} {v.year ? `· ${v.year}` : ''}</div>
-        <div className="pr-meta">
-          <span className="pr-badge">PPI {nivel(data.level)}</span>
-          {v.km != null && <span className="pr-km">{v.km} km</span>}
-          <span className="pr-date">{data.date ? new Date(data.date).toLocaleDateString('pt-PT') : ''}</span>
-        </div>
+    <div className="rl" style={{ ['--rl-brand' as any]: brand, ['--rl-sobre' as any]: clara ? '#14181B' : '#fff', ['--rl-sobre-inv' as any]: clara ? '#fff' : '#14181B' }}>
+      <div className={`rl-fixo ${fixo && lb == null ? 'on' : ''}`} aria-hidden={!fixo}>
+        <span className="rl-chapa sm">{v.plate}</span>
+        <span className="rl-fixo-txt">{nMau ? `${nMau} ${nMau === 1 ? 'problema' : 'problemas'}` : nAcc ? `${nAcc} a vigiar` : 'Sem problemas'}</span>
+        <button tabIndex={fixo ? 0 : -1} onClick={() => document.getElementById('rl-mapa')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Mapa</button>
       </div>
 
-      {data.sections.map((sec: any, i: number) => (
-        <div key={i} className="pr-card">
-          <h3 className="pr-sec">{sec.name}</h3>
-          {sec.points.map((pt: any, j: number) => (
-            <div key={j} className="pr-point">
-              <div className="pr-point-name">{pt.name}</div>
-              <div className="pr-fields">
-                {pt.respostas.map((r: any, k: number) => (
-                  <div key={k} className="pr-field">
-                    <span className="pr-flabel">{r.label}{r.unit ? ` (${r.unit})` : ''}</span>
-                    <span className="pr-fval">
-                      {r.state && <span className={`pr-state ${stCls[r.state]}`}>{stLabel[r.state]}</span>}
-                      {r.number != null && <span>{r.number}{r.unit ? ` ${r.unit}` : ''}</span>}
-                      {r.text && <span>{r.text}</span>}
-                      {r.url && (r.type === 'file'
-                        ? <a href={r.url} target="_blank" rel="noreferrer" className="pr-link">Ver ficheiro</a>
-                        : <a href={r.url} target="_blank" rel="noreferrer"><img src={r.url} alt="" className="pr-photo" /></a>)}
-                      {(r.extras || []).filter(Boolean).map((ex: string, n: number) => (
-                        r.type === 'file'
-                          ? <a key={n} href={ex} target="_blank" rel="noreferrer" className="pr-link">Ficheiro {n + 2}</a>
-                          : <a key={n} href={ex} target="_blank" rel="noreferrer"><img src={ex} alt="" className="pr-photo" /></a>
-                      ))}
-                    </span>
+      <div className="rl-folha">
+        <div className="rl-lado">
+          <header className="rl-cab">
+            <div className="rl-oficina">{of.logo && <img src={of.logo} alt="" />}<span>{of.name || 'Oficina'}</span></div>
+            <div className="rl-doc">Inspeção pré-compra</div>
+          </header>
+
+          <section className="rl-ident">
+            <span className="rl-chapa">{v.plate}</span>
+            <h1>{[v.brand, v.model].filter(Boolean).join(' ') || 'Veículo'}</h1>
+            <dl className="rl-ficha">
+              {v.year && <div><dt>Ano</dt><dd>{v.year}</dd></div>}
+              {v.km != null && <div><dt>Quilómetros</dt><dd>{Number(v.km).toLocaleString('pt-PT')} km</dd></div>}
+              {v.fuel && <div><dt>Combustível</dt><dd>{combust[v.fuel] || v.fuel}</dd></div>}
+              {v.gearbox && <div><dt>Caixa</dt><dd>{v.gearbox === 'manual' ? 'Manual' : 'Automática'}</dd></div>}
+              {v.drivetrain && <div><dt>Tracção</dt><dd>{tracc[v.drivetrain] || v.drivetrain}</dd></div>}
+              <div className="larga"><dt>Inspeção</dt><dd>{nivel}{data.date ? `, feita a ${rlData(data.date)}` : ''}</dd></div>
+            </dl>
+          </section>
+
+          {pontos.length > 0 && (
+            <section className="rl-bloco rl-mapa" id="rl-mapa">
+              <h2>Mapa da inspeção</h2>
+              <p className="rl-mapa-nota">Cada quadrado é um ponto verificado. Toque num para ver o detalhe.</p>
+              {normais.filter(s => s.points.some((p: any) => p.state)).map(s => (
+                <div key={s.id} className="rl-mapa-linha">
+                  <button className="rl-mapa-sec" onClick={() => irSeccao(s.id)}>{s.name}</button>
+                  <div className="rl-cels">
+                    {s.points.filter((p: any) => p.state).map((p: any) => (
+                      <button key={p.id} className={`rl-cel e-${p.state}`} style={{ ['--i' as any]: nCel++ }} onClick={() => irPonto(s.id, p.id)}
+                        aria-label={`${p.name}: ${RL_EST[p.state]?.nome}`} title={`${p.name}: ${RL_EST[p.state]?.nome}`}>
+                        <i className={`ti ${RL_EST[p.state]?.ic}`} aria-hidden="true"></i>
+                      </button>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ))}
+                </div>
+              ))}
+            </section>
+          )}
 
-      <div className="pr-disclaimer">
-        Este relatório reflete a condição do veículo no momento da inspeção, com base nas condições observáveis e no equipamento disponível. Não garante a deteção de defeitos ocultos nem constitui recomendação de compra.
-      </div>
-      <footer className="pr-footer">
-        <div className="pr-by">Inspeção realizada por <b>{data.tenant?.name}</b></div>
-        <div className="pr-promo">
-          <div className="pr-promo-brand">OficinaHub</div>
-          <div className="pr-promo-txt">Este relatório foi feito com o OficinaHub — a plataforma que ajuda oficinas a inspecionar, registar e entregar trabalho com rasto de tudo.</div>
-          <div className="pr-promo-cta">Tem uma oficina? Fale connosco.</div>
+          <div className="rl-accoes">
+            <button className="rl-btn linha" onClick={partilhar}><i className="ti ti-share" aria-hidden="true"></i>Partilhar relatório</button>
+            <button className="rl-btn linha" onClick={() => window.print()}><i className="ti ti-printer" aria-hidden="true"></i>Guardar em PDF</button>
+            {aviso && <span className="rl-aviso" role="status">{aviso}</span>}
+          </div>
         </div>
-      </footer>
+
+        <div className="rl-corpo">
+          {capa && (
+            <button className="rl-capa" onClick={() => abrirFoto(capa.url)} aria-label={`Ver fotografia: ${capa.titulo}`}>
+              <img src={capa.url} alt={`${capa.titulo} do veículo`} />
+            </button>
+          )}
+
+          <section className="rl-bloco rl-achados">
+            <h2>O que encontrámos</h2>
+            <p className="rl-frase">{frase}{nNa > 0 ? ` ${nNa === 1 ? 'Outro ponto não se aplica' : `Outros ${nNa} não se aplicam`} a este carro.` : ''}</p>
+            {pontos.length > 0 && (
+              <>
+                <div className="rl-barra" role="img" aria-label={`${nMau} Mau, ${nAcc} Aceitável, ${nBom} Bom, ${nNa} não se aplica`}>
+                  {(['mau', 'aceitavel', 'bom', 'na'] as const).map(e => conta(e) > 0 && <span key={e} className={`e-${e}`} style={{ flexGrow: conta(e) }} />)}
+                </div>
+                <ul className="rl-leg">
+                  {(['mau', 'aceitavel', 'bom', 'na'] as const).map(e => conta(e) > 0 && <li key={e}><i className={`rl-q e-${e}`} aria-hidden="true"></i>{conta(e)} {RL_EST[e].nome}</li>)}
+                </ul>
+              </>
+            )}
+            {data.summary && (
+              <blockquote className="rl-resumo">
+                <p>{data.summary}</p>
+                <footer>Resumo de quem fez a inspeção</footer>
+              </blockquote>
+            )}
+          </section>
+
+          {problemas.length > 0 && (
+            <section className="rl-bloco rl-sec-prob">
+              <h2>{problemas.length === 1 ? 'Um problema a resolver' : `${problemas.length} problemas a resolver`}</h2>
+              {problemas.map(itemProblema)}
+            </section>
+          )}
+          {vigiar.length > 0 && (
+            <section className="rl-bloco rl-sec-vig">
+              <h2>{vigiar.length === 1 ? 'Um ponto a vigiar' : `${vigiar.length} pontos a vigiar`}</h2>
+              {vigiar.map(itemProblema)}
+            </section>
+          )}
+
+          {(problemas.length > 0 || vigiar.length > 0) && (
+            <section className="rl-pedir" aria-live="polite">
+              {pedido === 'enviado' ? (
+                <>
+                  <h2>Pedido enviado</h2>
+                  <p>A {of.name || 'oficina'} vai ligar-lhe para falar da reparação. Não fica com nenhum compromisso.</p>
+                  <button className="rl-lig" onClick={() => setPedido('aberto')}>Corrigir o contacto que deixei</button>
+                </>
+              ) : (
+                <>
+                  <h2>Quer resolver {problemas.length + vigiar.length === 1 ? 'este ponto' : 'estes pontos'}?</h2>
+                  <p>A {of.name || 'oficina'} pode tratar do que foi encontrado. Deixe o seu contacto e ligam-lhe com um orçamento, sem compromisso.</p>
+                  {pedido === 'fechado' ? (
+                    <button className="rl-btn" onClick={() => setPedido('aberto')}>Pedir contacto da oficina</button>
+                  ) : (
+                    <div className="rl-form">
+                      <label className="rl-campo"><span>O seu nome</span>
+                        <input value={form.name} onChange={e => { setForm({ ...form, name: e.target.value }); setPedErro(null) }} autoComplete="name" /></label>
+                      <label className="rl-campo"><span>Telefone</span>
+                        <input value={form.phone} onChange={e => { setForm({ ...form, phone: e.target.value }); setPedErro(null) }} inputMode="tel" autoComplete="tel" /></label>
+                      <label className="rl-campo"><span>Quer acrescentar alguma coisa? (opcional)</span>
+                        <textarea rows={2} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
+                      {pedErro && <p className="rl-erro" role="alert">{pedErro}</p>}
+                      <button className="rl-btn" disabled={pedido === 'a-enviar'} onClick={pedir}>{pedido === 'a-enviar' ? 'A enviar…' : 'Pedir contacto'}</button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+
+          {normais.length > 0 && (
+            <section className="rl-bloco rl-tudo">
+              <h2>Tudo o que foi verificado</h2>
+              <div className="rl-ferr">
+                {(nMau + nAcc > 0) && (
+                  <div className="rl-seg" role="group" aria-label="O que mostrar">
+                    <button aria-pressed={!soProb} className={!soProb ? 'on' : ''} onClick={() => setSoProb(false)}>Tudo</button>
+                    <button aria-pressed={soProb} className={soProb ? 'on' : ''} onClick={() => setSoProb(true)}>Só o que tem problema</button>
+                  </div>
+                )}
+                {!soProb && (
+                  <button className="rl-lig" onClick={() => setAbertas(todasAbertas ? {} : Object.fromEntries(normais.map(s => [s.id, true])))}>
+                    {todasAbertas ? 'Fechar todas as secções' : 'Abrir todas as secções'}
+                  </button>
+                )}
+              </div>
+              {normais.filter(s => visiveis(s).length > 0).map(s => {
+                const aberta = soProb || !!abertas[s.id], r = resumoSec(s)
+                return (
+                  <div key={s.id} className={`rl-sec ${aberta ? 'aberta' : ''}`} id={`rl-sec-${s.id}`}>
+                    <button className="rl-sec-cab" aria-expanded={aberta} disabled={soProb} onClick={() => setAbertas(a => ({ ...a, [s.id]: !a[s.id] }))}>
+                      <span className="rl-sec-nome">{s.name}</span>
+                      <span className={`rl-sec-res ${r.prob ? 'prob' : ''}`}>{r.txt}</span>
+                      {!soProb && <i className={`ti ${aberta ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>}
+                    </button>
+                    <div className="rl-sec-corpo">
+                      {visiveis(s).map((p: any) => (
+                        <div key={p.id} id={`rl-pt-${p.id}`} className={`rl-pt ${destaque === p.id ? 'destaque' : ''}`}>
+                          <div className="rl-pt-cab"><span className="rl-pt-nome">{p.name}</span>{p.state && <RlEstado e={p.state} />}</div>
+                          <RlDetalhe pt={p} onFoto={abrirFoto} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
+            </section>
+          )}
+
+          {galerias.map(s => (
+            <section key={s.id} className="rl-bloco rl-gal">
+              <h2>{s.name}</h2>
+              <div className="rl-grelha">
+                {s.points.flatMap((p: any) => rlFotosDe(p).map((u, k) => (
+                  <button key={p.id + k} className="rl-gfoto" onClick={() => abrirFoto(u)} aria-label={`Ver fotografia: ${p.name}`}>
+                    <img src={u} alt="" loading="lazy" /><span>{p.name}</span>
+                  </button>
+                )))}
+              </div>
+            </section>
+          ))}
+
+          <footer className="rl-rodape">
+            {data.expiresAt && (
+              <p className="rl-validade">Este relatório fica disponível até {rlData(data.expiresAt)}.{dias != null && dias <= 5 ? ` ${dias <= 1 ? 'É o último dia' : `Faltam ${dias} dias`}.` : ''}</p>
+            )}
+            <p>Este relatório mostra o estado do veículo no momento da inspeção, com base no que foi possível observar e no equipamento disponível. Não garante a deteção de defeitos ocultos nem é uma recomendação de compra.</p>
+            <p className="rl-quem">Inspeção feita por <strong>{of.name}</strong>{of.address ? `, ${of.address}` : ''}.{of.phone && <> Telefone: <a href={`tel:${String(of.phone).replace(/[^\d+]/g, '')}`}>{of.phone}</a></>}</p>
+            <p className="rl-promo">Relatório feito com o OficinaHub, a plataforma de gestão de oficinas. Tem uma oficina? Fale connosco.</p>
+          </footer>
+        </div>
+      </div>
+
+      {fAct && (
+        <div className="rl-lb" role="dialog" aria-modal="true" aria-label={`Fotografia: ${fAct.titulo}`}
+          onTouchStart={e => { toque.current = e.touches[0].clientX }}
+          onTouchEnd={e => { if (toque.current == null) return; const dx = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(dx) > 50) mover(dx < 0 ? 1 : -1) }}>
+          <div className="rl-lb-topo">
+            <span>{(lb as number) + 1} de {fotos.length}</span>
+            <button className="rl-lb-x" onClick={() => setLb(null)} aria-label="Fechar fotografia" autoFocus><i className="ti ti-x" aria-hidden="true"></i></button>
+          </div>
+          <div className="rl-lb-img" onClick={e => { if (e.target === e.currentTarget) setLb(null) }}><img src={fAct.url} alt={fAct.titulo} /></div>
+          <div className="rl-lb-leg"><strong>{fAct.titulo}</strong><span>{fAct.sec}</span></div>
+          {fotos.length > 1 && (
+            <>
+              <button className="rl-lb-nav ant" onClick={() => mover(-1)} aria-label="Fotografia anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
+              <button className="rl-lb-nav seg" onClick={() => mover(1)} aria-label="Fotografia seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
+
+// ── Bootstrap ────────────────────────────────────────────────
 function App() {
   const token = useSession(s => s.accessToken)
   const checkTimeout = useSession(s => s.checkTimeout)
