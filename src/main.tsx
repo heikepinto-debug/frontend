@@ -349,7 +349,7 @@ function Shell() {
   const [online, setOnline] = useState(navigator.onLine)
   const [pending, setPending] = useState(0)
   const [temUpdate, setTemUpdate] = useState(false)   // há versão nova à espera
-  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'team' | 'settings'>('home')
+  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'team' | 'settings'>('home')
   const [resumeDraftId, setResumeDraftId] = useState<string | undefined>(undefined)
   const [leadPrefill, setLeadPrefill] = useState<any>(undefined)   // dados da marcação rápida + modo
   const [listFilter, setListFilter] = useState<ListFilter>('all')
@@ -455,6 +455,8 @@ function Shell() {
     { title: 'Dinheiro', items: [
       canLedger && nav('lancar', 'Lançamentos', 'ti-receipt', pendLedger || undefined, true),
       canDo('pricing:manage') && nav('gestao', 'Contas do mês', 'ti-report-money'),
+      canDo('pricing:manage') && nav('extractos', 'Extractos', 'ti-file-import'),
+      canDo('pricing:manage') && nav('salarios', 'Salários', 'ti-users-group'),
       canDo('config:manage') && nav('servicetypes', 'Serviços e preços', 'ti-tool'),
     ] },
     { title: 'A oficina', items: [
@@ -480,7 +482,7 @@ function Shell() {
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
   // Ecrãs "de topo": têm a barra de baixo no telemóvel. Os outros (carro,
   // entrada, assinatura…) são tarefas — têm o seu próprio "voltar".
-  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
+  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'extractos', 'salarios', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
     'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings']
   const eTopo = TOPO.includes(view)
 
@@ -620,8 +622,11 @@ function Shell() {
         vista0={contasVista.current} onVista={(v: any) => { contasVista.current = v }}
         onLancar={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
         onLancarAnual={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(true); setLedgerBack('gestao'); setView('lancar') }}
+        onExtractos={() => go('extractos')}
         onEdit={(e: any) => { setLedgerEdit(e); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
         onOpenOS={(id: string) => { setOsId(id); setOsReturnTo('gestao'); setView('os') }} />}
+      {view === 'extractos' && canDo('pricing:manage') && <Extractos />}
+      {view === 'salarios' && canDo('pricing:manage') && <Salarios onContas={() => go('gestao')} />}
       {view === 'lancar' && <Lancar editEntry={ledgerEdit} carro={ledgerCar} anual={ledgerAnual} backLabel={ledgerBack === 'os' ? 'Carro' : ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
         onBack={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setView(ledgerBack) }}
         onEditDone={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setView(ledgerBack) }} />}
@@ -5800,8 +5805,12 @@ function guardarMemoriaLancar(quem: string, f: any, manual: boolean, hoje: strin
     localStorage.setItem(lancMemChave(quem), JSON.stringify({ ts: Date.now(), dia: hoje, ctx, manual }))
   } catch { /* sem armazenamento (modo privado): fica só enquanto o ecrã estiver aberto */ }
 }
-function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { onBack: () => void; editEntry?: any; onEditDone?: () => void; carro?: any; backLabel?: string
+function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual, linha }: { onBack: () => void; editEntry?: any; onEditDone?: () => void; carro?: any; backLabel?: string
   anual?: boolean      // aberto a partir dos custos fixos para lançar uma conta anual: gasto de toda a oficina, repartido por 12 meses
+  // aberto a partir de uma linha do extracto (só o dono): o sentido, o valor que falta lançar, a data e o meio vêm da
+  // linha; ao guardar, o lançamento fica ligado a ela. Não usa nem mexe na memória do Lançar.
+  linha?: { id: string; date: string; valor: number; description: string; method: string; sug?: any; topo?: any
+    onSaved: (r: { id: string; valor: number; aviso: string; texto: string }) => void }
 }) {
   // O dono lança tudo e valida. Quem tem só "ledger:own" lança gastos e
   // recebimentos, vê apenas os seus e fica à espera da validação.
@@ -5823,10 +5832,21 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
   // Conta anual: começa num gasto de toda a oficina, repartido por 12 meses, com os detalhes abertos (a data do
   // pagamento e os meses estão lá). Não usa nem mexe na memória: a data de um pagamento antigo não deve seguir para outros lançamentos.
   const paraAnual = { ...vazio, flow: 'cost', alvo: 'shop', isTransversal: true, departmentId: '', spreadMonths: '12' }
-  const [manual, setManual] = useState(() => carro || anual ? false : deMemoria().manual)
+  // Linha do extracto: o que a linha já diz fica preenchido; a categoria e o departamento vêm da sugestão, se houver.
+  const daLinha = () => {
+    const sai = linha!.valor < 0, s = linha!.sug
+    const flow = s?.flow === 'neutral' ? 'neutral' : sai ? 'cost' : 'revenue'
+    const serve = !!s && s.flow === flow
+    return { ...vazio, flow, neutralDir: sai ? 'out' : 'in', entryDate: linha!.date, paymentMethod: linha!.method || 'bank',
+      amount: String(Math.abs(linha!.valor)), description: String(linha!.description || '').slice(0, 120),
+      categoryId: serve ? (s.categoryId || '') : '', isTransversal: serve ? !!s.isTransversal : false,
+      departmentId: serve && !s.isTransversal ? (s.departmentId || '') : '', vatIncluded: serve && flow !== 'neutral' ? !!s.vatIncluded : false,
+      counterparty: serve ? (s.counterparty || '') : '' }
+  }
+  const [manual, setManual] = useState(() => carro || anual || linha ? false : deMemoria().manual)
   const [carQ, setCarQ] = useState('')
   const [cars, setCars] = useState<any[]>([])
-  const [f, setF] = useState<any>(() => anual && dono && !editEntry ? paraAnual : carro ? vazio : deMemoria().f)
+  const [f, setF] = useState<any>(() => linha ? daLinha() : anual && dono && !editEntry ? paraAnual : carro ? vazio : deMemoria().f)
   const [depts, setDepts] = useState<any[]>([])
   const [cats, setCats] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
@@ -5933,7 +5953,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
 
   // A memória acompanha o destino: escreve-se quando ele muda (e ao lançar), nunca a meio de uma correcção.
   useEffect(() => {
-    if (editId || editEntry || anual) return
+    if (editId || editEntry || anual || linha) return
     if (carro && !f.jobOrderId) return                    // vindo de um carro: espera até ele ficar escolhido
     guardarMemoriaLancar(memId, f, manual, hoje, false)
   }, [editId, manual, ...LANC_CTX.map(k => f[k])])
@@ -6013,6 +6033,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
         isOpen: !neutral && !!f.isOpen, dueDate: !neutral && f.isOpen && f.dueDate ? f.dueDate : null,
         vatIncluded: !neutral && !!f.vatIncluded,
         ...(dono ? { spreadMonths: f.flow === 'cost' ? (parseInt(String(f.spreadMonths), 10) || 0) : 0 } : {}),
+        ...(linha && !editId ? { statementLineId: linha.id } : {}),
       }) })
       const id = editId || r?.id
       let avisoFactura = ''
@@ -6021,6 +6042,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
         catch { avisoFactura = ' A fotografia da factura não subiu — abre o lançamento e tenta de novo.' }
       }
       const kind = avisoFactura ? 'err' : 'ok'
+      if (linha && !editId) {      // quem abriu a linha decide o que vem a seguir (a linha seguinte, ou o resto desta)
+        linha.onSaved({ id, valor: entra ? val : -val, aviso: avisoFactura, texto: `Lançado: ${nomesEscolhidas.length ? nomesEscolhidas.join(' + ') + ', ' : ''}${fmtMT(val)}.` })
+        return
+      }
       if (editId) {
         setMsg({ kind, text: 'Alterado.' + avisoFactura }); repor(); loadRecentes(); aoTopo()
         if (editEntry && !avisoFactura) onEditDone?.()
@@ -6057,9 +6082,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
   return (
     <main className="reception lancar">
       <div className="page-head">
-        <h1>{editId ? 'Corrigir lançamento' : 'Lançar'}</h1>
+        <h1>{editId ? 'Corrigir lançamento' : linha ? 'Lançar do extracto' : 'Lançar'}</h1>
         {backLabel && <button className="btn-ghost btn-sm" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> {backLabel}</button>}
       </div>
+      {linha?.topo}
 
       {msg && !msg.junto && <div className={`banner ${msg.kind === 'ok' ? 'ok' : 'err'}`} style={{ marginBottom: 12 }} role="status">{msg.text}</div>}
 
@@ -6070,24 +6096,24 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
       )}
       <div className="card lanc-card">
         <div className="seg" role="tablist" aria-label="Tipo de lançamento">
-          <button role="tab" aria-selected={f.flow === 'cost'} className={f.flow === 'cost' ? 'on' : ''} onClick={() => mudarSentido('cost')}>Gasto</button>
-          <button role="tab" aria-selected={f.flow === 'revenue'} className={f.flow === 'revenue' ? 'on' : ''} onClick={() => mudarSentido('revenue')}>Recebimento</button>
+          {!(linha && linha.valor > 0) && <button role="tab" aria-selected={f.flow === 'cost'} className={f.flow === 'cost' ? 'on' : ''} onClick={() => mudarSentido('cost')}>Gasto</button>}
+          {!(linha && linha.valor < 0) && <button role="tab" aria-selected={f.flow === 'revenue'} className={f.flow === 'revenue' ? 'on' : ''} onClick={() => mudarSentido('revenue')}>Recebimento</button>}
           {dono && <button role="tab" aria-selected={neutral} className={neutral ? 'on' : ''} onClick={() => mudarSentido('neutral')}>Interno</button>}
         </div>
         {neutral && (
           <div className="lanc-neutral-note">
             Transferências, reforços de caixa, adiantamentos. Ficam registados mas <strong>não contam</strong> como receita nem despesa.
-            <div className="lanc-dir">
+            {!linha && <div className="lanc-dir">
               <button className={f.neutralDir === 'in' ? 'on' : ''} onClick={() => setF({ ...f, neutralDir: 'in' })}>Entrou dinheiro</button>
               <button className={f.neutralDir === 'out' ? 'on' : ''} onClick={() => setF({ ...f, neutralDir: 'out' })}>Saiu dinheiro</button>
-            </div>
+            </div>}
           </div>
         )}
 
         {anual && dono && !editId && f.flow === 'cost' && (
           <div className="lanc-neutral-note lanc-anual-nota">Conta anual (licença, seguro): escreve o <strong>valor inteiro</strong> que pagaste e, em baixo, a <strong>data do pagamento</strong> (pode ser de há meses) e por quantos meses se reparte. Nas contas pesa uma parte em cada mês, desde o mês do pagamento; o dinheiro só conta no mês em que saiu.</div>
         )}
-        {!editId && (carroTxt || outroDia) && (
+        {!editId && (carroTxt || (outroDia && !linha)) && (
           <div className="lanc-ctx">
             {carroTxt && (
               <div className="lanc-ctx-l">
@@ -6096,7 +6122,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
                 <button type="button" className="lanc-ctx-b" onClick={() => document.getElementById('lanc-para')?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>Mudar</button>
               </div>
             )}
-            {outroDia && (
+            {outroDia && !linha && (
               <div className="lanc-ctx-l">
                 <i className="ti ti-calendar" aria-hidden="true"></i>
                 <span>Com data de <strong>{dataPt(f.entryDate)}</strong></span>
@@ -6109,9 +6135,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
         <div className="lanc-bloco">
           <label className="sec-title" htmlFor="lanc-valor">Valor</label>
           <div className="money-big">
-            <MoneyInput id="lanc-valor" value={f.amount} onChange={v => setF({ ...f, amount: v })} placeholder="0,00" />
+            <MoneyInput id="lanc-valor" value={f.amount} onChange={v => setF({ ...f, amount: v })} placeholder="0,00" selectOnFocus={!!linha} />
             <span>MT</span>
           </div>
+          {linha && !editId && <div className="lanc-nature lanc-da-linha">Faltam lançar {fmtMT(Math.abs(linha.valor))} desta linha. Se ela juntar várias coisas, põe aqui só uma e lança o resto a seguir.</div>}
           {!neutral && taxaDoForm > 0 && (
             <button type="button" role="checkbox" aria-checked={!!f.vatIncluded} className={`chk lanc-iva ${f.vatIncluded ? 'on' : ''}`} onClick={() => setF({ ...f, vatIncluded: !f.vatIncluded })}>
               <span className="chk-box">{f.vatIncluded && <i className="ti ti-check" aria-hidden="true"></i>}</span>
@@ -6152,6 +6179,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
             </div>
           ))}
           {dono && catSel?.nature && <div className="lanc-nature">{catSel.nature === 'fixed' ? 'Custo fixo — repete-se todos os meses' : 'Custo variável'}</div>}
+          {dono && catSel?.staff_cost && <div className="lanc-nature lanc-pessoal">Salários e bónus não entram na conta da comissão. Escolhe o departamento da pessoa; em «Toda a oficina», reparte-se por todos.</div>}
 
         </div>
 
@@ -6237,7 +6265,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
           </div>
         )}
 
-        {!neutral && (
+        {!neutral && !linha && (
           <div className="lanc-bloco">
             <div className="sec-title" id="lanc-pago-t">{f.flow === 'revenue' ? 'Já recebeste?' : 'Já está pago?'}</div>
             <div className="seg" role="group" aria-labelledby="lanc-pago-t">
@@ -6326,7 +6354,7 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
         )}
       </div>
 
-      {todos.length > 0 && (
+      {todos.length > 0 && !linha && (
         <>
           <div className="lanc-lista-head">
             <h2 className="sec-title">{dono ? 'Lançamentos' : 'Os meus lançamentos'}</h2>
@@ -6377,6 +6405,1227 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
   )
 }
 
+// ── EXTRACTOS — conferir o banco com as contas (v118, só o dono) ──
+// O dono carrega o extracto do banco ou da carteira (Excel, CSV ou PDF de texto). O ficheiro é lido aqui, no
+// aparelho: ao servidor só chegam as linhas. A app mostra as que já estão lançadas (reconhecidas pelo valor e
+// pela data) e as que faltam; cada uma lança-se a partir da própria linha, com o Lançar de sempre já preenchido.
+// Uma linha não é receita nem despesa: o que conta nas contas continua a ser o lançamento.
+const EX_METODOS: [string, string][] = [['bank', 'Banco'], ['mpesa', 'M-Pesa'], ['emola', 'e-Mola'], ['card', 'Cartão']]
+const EX_PAPEIS: [string, string][] = [['ignore', 'Não usar'], ['date', 'Data'], ['description', 'Descrição'], ['debit', 'Saiu'], ['credit', 'Entrou'],
+  ['amount', 'Valor (+ ou −)'], ['balance', 'Saldo'], ['reference', 'Referência'], ['fee', 'Taxa'], ['sign', 'Débito ou crédito']]
+const EX_ERROS: Record<string, string> = {
+  vazio: 'Não encontrei movimentos neste ficheiro.',
+  grande: 'O ficheiro tem mais de 15 MB. Tira o extracto de um período mais curto.',
+  digitalizado: 'Este PDF é uma digitalização (uma imagem), sem texto para ler. Tira o extracto no site ou na app do banco, em PDF, Excel ou CSV.',
+  senha: 'Este PDF tem senha e ficou por abrir.',
+  formato: 'Não consegui abrir este ficheiro. Experimenta tirar o extracto em Excel ou CSV.',
+  'sem-tabela': 'Não encontrei uma tabela de movimentos neste ficheiro.',
+}
+const EX_MAX = 3000      // como no servidor
+// O Excel é lido à parte (num worker), com tempo limite: a biblioteca que o abre fica isolada do resto da aplicação.
+function exLerExcel(bytes: Uint8Array): Promise<any[]> {
+  return new Promise((res, rej) => {
+    let w: Worker
+    try { w = new Worker(new URL('./extracto-excel.worker.ts', import.meta.url), { type: 'module' }) } catch { rej(new Error('worker')); return }
+    const fim = setTimeout(() => { w.terminate(); rej(new Error('tempo')) }, 45000)
+    w.onmessage = ev => { clearTimeout(fim); w.terminate(); if (ev.data?.ok) res(ev.data.tabelas); else rej(new Error('formato')) }
+    w.onerror = () => { clearTimeout(fim); w.terminate(); rej(new Error('formato')) }
+    const copia = bytes.slice()
+    w.postMessage(copia.buffer, [copia.buffer])
+  })
+}
+const exBibliotecas = () => ({
+  xlsx: async () => { throw new Error('o Excel lê-se no worker') },
+  excel: exLerExcel,
+  pdf: async () => {
+    const lib: any = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    lib.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default
+    return lib
+  },
+})
+const exPeriodo = (de?: string | null, ate?: string | null) => !de || !ate ? '' : de === ate ? dataPt(de) : `${diaCurto(de)} a ${dataPt(ate)}`
+const exValor = (v: number) => (v < 0 ? '−' : '+') + fmtMT(Math.abs(v))
+
+// Carregar um extracto: de que conta é, o ficheiro, conferir o que se leu, e mandar as linhas.
+function ExtractoCarregar({ contas, onFeito, onCancelar, onContas }: { contas: any[]; onFeito: (r: any, conta: any) => void; onCancelar: () => void; onContas: () => Promise<any[]> }) {
+  const activas = contas.filter((c: any) => c.active)
+  const [contaId, setContaId] = useState<string>(activas.length === 1 ? activas[0].id : '')
+  const [nova, setNova] = useState<{ name: string; paymentMethod: string } | null>(activas.length ? null : { name: '', paymentMethod: 'bank' })
+  const [fich, setFich] = useState<any>(null)       // { nome, tabelas, tabela, mapa, leitura, guardado }
+  const [aLer, setALer] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [senha, setSenha] = useState<{ dar: (s: string | null) => void; vez: number } | null>(null)
+  const [senhaTxt, setSenhaTxt] = useState('')
+  const [verMapa, setVerMapa] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const ex = useRef<any>(null)                      // o módulo do leitor, depois de carregado
+  const fileRef = useRef<HTMLInputElement>(null)
+  const conta = contas.find((c: any) => c.id === contaId)
+
+  const criarConta = async () => {
+    if (!nova || busy) return
+    if (nova.name.trim().length < 2) { setErro('Escreve o nome da conta (por exemplo, «BIM empresa»).'); return }
+    setBusy(true); setErro(null)
+    try {
+      const r = await api('/api/v1/statements/accounts', { method: 'POST', body: JSON.stringify({ name: nova.name.trim(), paymentMethod: nova.paymentMethod }) })
+      await onContas(); setContaId(r.id); setNova(null)
+    } catch (e: any) { setErro(e?.message || 'Não foi possível criar a conta.') }
+    finally { setBusy(false) }
+  }
+
+  const ler = async (file: File) => {
+    setErro(null); setFich(null); setVerMapa(false); setALer(true)
+    try {
+      if (!ex.current) ex.current = await import('./extracto')
+      const E = ex.current
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let vez = 0
+      const r = await E.lerFicheiro({ nome: file.name, bytes }, exBibliotecas(), () => new Promise<string | null>(res => { setSenhaTxt(''); setSenha({ dar: res, vez: vez++ }) }))
+      setSenha(null)
+      let { tabela, mapa, leitura } = E.escolherTabela(r.tabelas)
+      // Se os títulos são os do último extracto desta conta, serve o mapa que ficou guardado (pode ter sido acertado à mão).
+      let guardado = false
+      const g = conta?.mapping
+      if (g && typeof g.assinatura === 'string' && g.mapa && Array.isArray(g.mapa.cols)) {
+        for (const t of r.tabelas) {
+          if (E.assinatura(t, g.mapa.headerRow) !== g.assinatura) continue
+          const l = E.aplicar(t, g.mapa)
+          if (l.linhas.length && (!leitura || l.linhas.length >= leitura.linhas.length || !mapa?.porTitulos)) { tabela = t; mapa = g.mapa; leitura = l; guardado = true }
+          break
+        }
+      }
+      setFich({ nome: file.name, tipo: r.tipo, tabelas: r.tabelas, tabela, mapa, leitura, guardado })
+      if (!mapa || !leitura || !leitura.linhas.length) setVerMapa(true)
+    } catch (e: any) {
+      setSenha(null)
+      setErro(EX_ERROS[e?.codigo] || 'Não consegui ler este ficheiro. Experimenta tirar o extracto em Excel ou CSV.')
+    } finally { setALer(false) }
+  }
+
+  // Acertar o mapa à mão: volta a ler as linhas logo, para se ver o efeito.
+  const mapaBase = (): any => fich?.mapa || { headerRow: -1, cols: [], dateFmt: 'dmy', invert: false, porTitulos: false }
+  const mudarMapa = (m: any, tabela?: any) => {
+    const t = tabela || fich.tabela
+    let leitura: any = null
+    try { leitura = ex.current.aplicar(t, m) } catch { leitura = null }
+    setFich({ ...fich, tabela: t, mapa: m, leitura, guardado: false })
+  }
+  const mudarCol = (i: number, papel: string) => {
+    const m = mapaBase(); const cols = [...(m.cols || [])]
+    while (cols.length <= i) cols.push('ignore')
+    // os papéis que só podem estar numa coluna saem da outra onde estavam
+    if (!['ignore', 'description'].includes(papel)) for (let k = 0; k < cols.length; k++) if (cols[k] === papel) cols[k] = 'ignore'
+    cols[i] = papel
+    mudarMapa({ ...m, cols, porTitulos: false })
+  }
+
+  const L = fich?.leitura
+  const nLinhas = L?.linhas?.length || 0
+  const largura = fich ? Math.min(12, fich.tabela.linhas.reduce((a: number, l: any[]) => Math.max(a, l.length), 0)) : 0
+  const cab = fich?.mapa ? fich.mapa.headerRow : -1
+  const amostra: any[][] = fich ? fich.tabela.linhas.slice(Math.max(0, cab), Math.max(0, cab) + 7) : []
+  const umValor = !!fich?.mapa && (fich.mapa.cols || []).includes('amount') && !(fich.mapa.cols || []).includes('sign')
+
+  const enviar = async () => {
+    if (!conta || !nLinhas || busy) return
+    setBusy(true); setErro(null)
+    try {
+      const E = ex.current
+      const r = await api('/api/v1/statements/import', { method: 'POST', body: JSON.stringify({
+        accountId: conta.id, filename: fich.nome, lines: L.linhas,
+        mapping: fich.mapa ? { assinatura: E.assinatura(fich.tabela, fich.mapa.headerRow), mapa: fich.mapa } : null }) })
+      onFeito(r, conta)
+    } catch (e: any) { setErro(e?.message || 'Não foi possível carregar o extracto.') }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <main className="reception extractos">
+      <div className="page-head">
+        <h1>Carregar extracto</h1>
+        <button className="btn-ghost btn-sm" onClick={onCancelar}><i className="ti ti-arrow-left" aria-hidden="true"></i> Extractos</button>
+      </div>
+      <div className="card lanc-card ex-carregar">
+        <div className="lanc-bloco">
+          <div className="sec-title" id="ex-conta-t">De que conta é</div>
+          {activas.length > 0 && (
+            <div className="chips" role="group" aria-labelledby="ex-conta-t">
+              {activas.map((c: any) => (
+                <button key={c.id} className={`chip ${contaId === c.id && !nova ? 'on' : ''}`} aria-pressed={contaId === c.id && !nova}
+                  onClick={() => { setContaId(c.id); setNova(null); setFich(null); setErro(null) }}>{c.name}</button>
+              ))}
+              {!nova && <button className="chip chip-mais" onClick={() => { setNova({ name: '', paymentMethod: 'bank' }); setFich(null) }}><i className="ti ti-plus" aria-hidden="true"></i> Outra conta</button>}
+            </div>
+          )}
+          {nova && (
+            <div className="ex-nova">
+              <label className="fl" htmlFor="ex-nova-nome">Nome da conta</label>
+              <input id="ex-nova-nome" value={nova.name} maxLength={60} onChange={e => setNova({ ...nova, name: e.target.value })} placeholder="BIM empresa, M-Pesa da oficina…" />
+              <div className="fl" id="ex-nova-tipo" style={{ marginTop: 10 }}>O que é</div>
+              <div className="chips" role="group" aria-labelledby="ex-nova-tipo">
+                {EX_METODOS.map(([k, l]) => <button key={k} className={`chip ${nova.paymentMethod === k ? 'on' : ''}`} aria-pressed={nova.paymentMethod === k} onClick={() => setNova({ ...nova, paymentMethod: k })}>{l}</button>)}
+              </div>
+              <div className="lanc-nature">Os lançamentos feitos a partir deste extracto ficam com este meio de pagamento.</div>
+              <div className="wf-nav" style={{ marginTop: 12 }}>
+                {activas.length > 0 && <button className="btn-ghost btn-sm" onClick={() => setNova(null)}>Cancelar</button>}
+                <button className="btn-primary btn-sm" disabled={busy} onClick={criarConta}>Criar conta</button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {conta && !nova && (
+          <div className="lanc-bloco">
+            <div className="sec-title">O ficheiro</div>
+            <input ref={fileRef} type="file" hidden accept=".csv,.txt,.tsv,.xls,.xlsx,.pdf,text/csv,text/plain,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) ler(f) }} />
+            <button className="ex-ficheiro" disabled={aLer} onClick={() => fileRef.current?.click()}>
+              <i className={`ti ${fich ? 'ti-file-check' : 'ti-file-upload'}`} aria-hidden="true"></i>
+              <span>{aLer ? 'A ler o ficheiro…' : fich ? fich.nome : 'Escolher o ficheiro'}</span>
+              {fich && !aLer && <small>Trocar</small>}
+            </button>
+            {!fich && !aLer && <div className="lanc-nature">Excel, CSV ou PDF, tal como o banco o dá. O ficheiro é lido neste aparelho: só os movimentos seguem para a app.</div>}
+            {senha && (
+              <div className="ex-senha">
+                <label className="fl" htmlFor="ex-senha-in">{senha.vez > 0 ? 'Essa senha não abriu o PDF. Tenta outra vez.' : 'Este PDF tem senha. Escreve-a para o abrir.'}</label>
+                <div className="ex-senha-l">
+                  <input id="ex-senha-in" type="password" autoComplete="off" value={senhaTxt} onChange={e => setSenhaTxt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && senhaTxt) senha.dar(senhaTxt) }} />
+                  <button className="btn-primary btn-sm" disabled={!senhaTxt} onClick={() => senha.dar(senhaTxt)}>Abrir</button>
+                  <button className="btn-ghost btn-sm" onClick={() => senha.dar(null)}>Cancelar</button>
+                </div>
+                <div className="lanc-nature">A senha serve só para ler o ficheiro aqui. Não é guardada nem enviada.</div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {erro && <div className="banner err" role="alert" style={{ marginTop: 12 }}>{erro}</div>}
+
+        {fich && !aLer && (
+          <div className="lanc-bloco ex-lido">
+            <div className="sec-title">O que foi lido</div>
+            {nLinhas > 0 ? (
+              <>
+                <div className="ex-resumo">
+                  <div><small>Movimentos</small><strong>{nLinhas}</strong></div>
+                  <div><small>Entrou</small><strong className="lanc-recent-val rev">{fmtMT(L.entradas)}</strong></div>
+                  <div><small>Saiu</small><strong className="lanc-recent-val cost">{fmtMT(L.saidas)}</strong></div>
+                </div>
+                <div className="lanc-nature">{exPeriodo(L.de, L.ate)}{fich.guardado ? ' · lido como o último extracto desta conta' : ''}</div>
+                {L.saldo === 'bate' && <div className="ex-saldo ok"><i className="ti ti-circle-check" aria-hidden="true"></i> O saldo do extracto bate linha a linha: os valores foram bem lidos.</div>}
+                {L.saldo === 'nao-bate' && <div className="ex-saldo aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i> O saldo do extracto não bate com os valores lidos. Confirma as colunas antes de carregar.</div>}
+                {L.saldo === 'sem-saldo' && <div className="ex-saldo"><i className="ti ti-info-circle" aria-hidden="true"></i> Este extracto não traz saldo: confere os totais com os do banco.</div>}
+                {L.sinalPeloSaldo && <div className="lanc-nature">O ficheiro não diz o que entrou e o que saiu: o sentido de cada valor foi tirado da variação do saldo.</div>}
+                <div className="ex-amostra" role="table" aria-label="Primeiros movimentos lidos">
+                  {L.linhas.slice(0, 5).map((l: any, i: number) => (
+                    <div key={i} role="row" className="ex-amostra-l">
+                      <span role="cell">{diaCurto(l.date)}</span>
+                      <span role="cell" className="ex-amostra-d">{l.description || 'Sem descrição'}</span>
+                      <span role="cell" className={`lanc-recent-val ${l.amount < 0 ? 'cost' : 'rev'}`}>{exValor(l.amount)}</span>
+                    </div>
+                  ))}
+                  {nLinhas > 5 && <div className="ex-amostra-mais">e mais {nLinhas - 5}</div>}
+                </div>
+                {nLinhas > EX_MAX && <div className="banner err" role="alert" style={{ marginTop: 10 }}>São {nLinhas} movimentos e só cabem {EX_MAX} de cada vez. Tira o extracto de um período mais curto (um mês de cada vez).</div>}
+              </>
+            ) : (
+              <div className="ex-saldo aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i> Não reconheci as colunas deste ficheiro. Diz-me em baixo qual é a data, a descrição e o valor.</div>
+            )}
+
+            <button className="lanc-mais" aria-expanded={verMapa} onClick={() => setVerMapa(!verMapa)}>
+              <i className={`ti ${verMapa ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i>
+              {verMapa ? 'Fechar as colunas' : 'As colunas não estão certas?'}
+            </button>
+            {verMapa && (
+              <div className="ex-mapa">
+                <p className="hint" style={{ margin: '0 0 10px' }}>Por cima de cada coluna, escolhe o que ela é. O resultado em cima muda logo.</p>
+                {fich.tabelas.length > 1 && (
+                  <div className="ex-mapa-op">
+                    <label className="fl" htmlFor="ex-folha">Folha</label>
+                    <select id="ex-folha" value={fich.tabelas.indexOf(fich.tabela)} onChange={e => { const t = fich.tabelas[Number(e.target.value)]; mudarMapa(ex.current.detectar(t) || { ...mapaBase(), cols: [], headerRow: -1 }, t) }}>
+                      {fich.tabelas.map((t: any, i: number) => <option key={i} value={i}>{t.nome || `Folha ${i + 1}`}</option>)}
+                    </select>
+                  </div>
+                )}
+                <div className="ex-mapa-ops">
+                  <div className="ex-mapa-op">
+                    <label className="fl" htmlFor="ex-cab">Linha dos títulos</label>
+                    <select id="ex-cab" value={cab} onChange={e => mudarMapa({ ...mapaBase(), headerRow: Number(e.target.value), porTitulos: false })}>
+                      <option value={-1}>Não tem títulos</option>
+                      {fich.tabela.linhas.slice(0, 30).map((l: any[], i: number) => <option key={i} value={i}>{i + 1}: {l.filter((v: any) => v != null).slice(0, 3).join(' · ').slice(0, 40)}</option>)}
+                    </select>
+                  </div>
+                  <div className="ex-mapa-op">
+                    <label className="fl" htmlFor="ex-datas">Datas</label>
+                    <select id="ex-datas" value={mapaBase().dateFmt} onChange={e => mudarMapa({ ...mapaBase(), dateFmt: e.target.value })}>
+                      <option value="dmy">dia / mês / ano</option><option value="mdy">mês / dia / ano</option><option value="ymd">ano - mês - dia</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="ex-tabela-w" tabIndex={0} role="group" aria-label="As colunas do ficheiro">
+                  <table className="ex-tabela">
+                    <thead>
+                      <tr>{Array.from({ length: largura }).map((_, i) => (
+                        <th key={i}>
+                          <select aria-label={`Coluna ${i + 1}`} value={(mapaBase().cols || [])[i] || 'ignore'} onChange={e => mudarCol(i, e.target.value)}>
+                            {EX_PAPEIS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                          </select>
+                        </th>
+                      ))}</tr>
+                    </thead>
+                    <tbody>
+                      {amostra.map((l, r) => (
+                        <tr key={r} className={cab >= 0 && r === 0 ? 'cab' : ''}>
+                          {Array.from({ length: largura }).map((_, i) => <td key={i}>{l[i] == null ? '' : String(l[i]).slice(0, 40)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {umValor && (
+                  <button type="button" role="checkbox" aria-checked={!!mapaBase().invert} className={`chk ${mapaBase().invert ? 'on' : ''}`} style={{ marginTop: 10 }} onClick={() => mudarMapa({ ...mapaBase(), invert: !mapaBase().invert })}>
+                    <span className="chk-box">{mapaBase().invert && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+                    <span className="lanc-iva-txt"><strong>Os valores positivos são saídas</strong><small>Para extractos que escrevem as despesas sem o sinal de menos.</small></span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {fich && !aLer && (
+          <div className="lanc-acoes lanc-acoes-fixa">
+            <button className="btn-primary lanc-guardar" disabled={busy || !nLinhas || nLinhas > EX_MAX} onClick={enviar}>
+              {busy ? 'A carregar…' : nLinhas ? `Carregar ${nLinhas === 1 ? '1 movimento' : `${nLinhas} movimentos`}` : 'Carregar'}
+            </button>
+          </div>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Extractos() {
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string; acao?: { rotulo: string; fazer: () => void } } | null>(null)
+  const [modo, setModo] = useState<'inicio' | 'carregar' | 'rever'>('inicio')
+  const [imp, setImp] = useState<string | null>(null)             // o extracto aberto
+  const [L, setL] = useState<any>(null)                           // as linhas dele: { lines, counts }
+  const [filtro, setFiltro] = useState<'open' | 'done' | 'ignored'>('open')
+  const [emLinha, setEmLinha] = useState<string | null>(null)     // a linha aberta no Lançar
+  const [ultimo, setUltimo] = useState<string | null>(null)       // o que ficou lançado na linha anterior
+  const [escolher, setEscolher] = useState<{ id: string; entries: any[] | null; sel: string[] } | null>(null)   // «já está lançado»: escolher à mão
+  const [conta, setConta] = useState<{ id: string; name: string; paymentMethod: string } | null>(null)           // conta a mudar de nome ou de tipo
+  const [ask, setAsk] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const aoTopo = () => window.scrollTo(0, 0)
+
+  const carregar = async () => {
+    setErro(null)
+    try { const r = await api('/api/v1/statements'); setD(r); return r }
+    catch (e: any) { setErro(e?.message || 'Não foi possível carregar os extractos.'); return null }
+  }
+  const carregarLinhas = async (id: string) => { const r = await api(`/api/v1/statements/lines?importId=${id}`); setL(r); return r }
+  useEffect(() => { carregar() }, [])
+  const falha = (e: any, t: string) => setMsg({ kind: 'err', text: e?.message || t })
+  const abrir = async (id: string) => {
+    setImp(id); setL(null); setFiltro('open'); setEscolher(null); setEmLinha(null); setUltimo(null); setModo('rever'); aoTopo()
+    try { const r = await carregarLinhas(id); if (!(r.counts.open + r.counts.partial)) setFiltro('done') }
+    catch (e: any) { falha(e, 'Não foi possível abrir o extracto.'); setModo('inicio') }
+  }
+  const voltar = () => { setModo('inicio'); setImp(null); setL(null); setEmLinha(null); setUltimo(null); setEscolher(null); carregar(); aoTopo() }
+  // Uma acção sobre uma linha: faz, volta a ler as linhas e diz o que ficou.
+  const agir = async (fn: () => Promise<any>, okTxt?: string | ((r: any) => string)) => {
+    if (busy) return
+    setBusy(true)
+    try { const r = await fn(); if (imp) await carregarLinhas(imp); if (okTxt) setMsg({ kind: 'ok', text: typeof okTxt === 'string' ? okTxt : okTxt(r) }) }
+    catch (e: any) { falha(e, 'Não foi possível guardar.') }
+    finally { setBusy(false) }
+  }
+  const post = (caminho: string, corpo: any = {}) => api(`/api/v1/statements/${caminho}`, { method: 'POST', body: JSON.stringify(corpo) })
+
+  const aberta = (l: any) => l.state === 'open' || l.state === 'partial'
+  const linhas: any[] = L?.lines || []
+  const porTratar = linhas.filter(aberta)
+  const info = d?.imports?.find((i: any) => i.id === imp)
+
+  // ── Carregar ──
+  if (modo === 'carregar') return (
+    <ExtractoCarregar contas={d?.accounts || []} onCancelar={() => { setModo('inicio'); aoTopo() }}
+      onContas={async () => (await carregar())?.accounts || []}
+      onFeito={async (r, c) => {
+        await carregar()
+        if (!r.importId) { setModo('inicio'); setMsg({ kind: 'ok', text: `Esse extracto já estava carregado: os ${r.read} movimentos já cá estavam.` }); aoTopo(); return }
+        const partes = [`${r.added === 1 ? '1 movimento carregado' : `${r.added} movimentos carregados`} em ${c.name}.`,
+          r.recognised > 0 ? (r.recognised === 1 ? '1 já estava lançado e ficou reconhecido.' : `${r.recognised} já estavam lançados e ficaram reconhecidos.`) : '',
+          r.duplicates > 0 ? (r.duplicates === 1 ? '1 já cá estava, de outro extracto.' : `${r.duplicates} já cá estavam, de outro extracto.`) : '']
+        setMsg({ kind: 'ok', text: partes.filter(Boolean).join(' ') })
+        await abrir(r.importId)
+      }} />
+  )
+
+  // ── Lançar uma linha (o Lançar de sempre, já preenchido) ──
+  const linhaAberta = modo === 'rever' && emLinha ? linhas.find(l => l.id === emLinha && aberta(l)) : null
+  if (linhaAberta) {
+    const l = linhaAberta
+    const pos = porTratar.findIndex(x => x.id === l.id)
+    const seguinteDe = (lista: any[], id: string) => { const i = lista.findIndex(x => x.id === id); return lista.slice(i + 1).find(aberta) || lista.find(x => aberta(x) && x.id !== id) || null }
+    const passar = () => { const s = seguinteDe(linhas, l.id); if (s) { setEmLinha(s.id); setUltimo(null); aoTopo() } }
+    const topo = (
+      <div className="ex-topo">
+        {ultimo && <div className="banner ok" role="status"><i className="ti ti-circle-check" aria-hidden="true"></i><span>{ultimo}</span></div>}
+        <div className="ex-topo-linha">
+          <div className="ex-topo-cab"><span>{l.accountName} · {dataPt(l.date)}</span><span>{pos + 1} de {porTratar.length} por tratar</span></div>
+          <strong className="ex-topo-desc">{l.description || 'Sem descrição'}</strong>
+          <div className={`ex-topo-val lanc-recent-val ${l.amount < 0 ? 'cost' : 'rev'}`}>{exValor(l.amount)}{l.state === 'partial' && <small> · já lançados {fmtMT(Math.abs(l.allocated))}</small>}</div>
+          {l.candidates.map((c: any, i: number) => (
+            <div key={i} className="ex-cand">
+              <span>{c.open ? (l.amount < 0 ? 'Estava por pagar' : 'Estava por receber') : 'Já há um lançamento com este valor'}: <strong>{[c.category, c.plate, c.description || c.counterparty].filter(Boolean).join(' · ') || 'sem categoria'}</strong>{!c.open && ` · ${diaCurto(c.date)}`}</span>
+              <button className="btn-validar" disabled={busy} onClick={() => agir(async () => { await post(`lines/${l.id}/link`, { entryIds: c.ids }); const s = seguinteDe(linhas, l.id); setEmLinha(s ? s.id : null); setUltimo(null); aoTopo() }, 'Ligado ao lançamento que já existia.')}>É este</button>
+            </div>
+          ))}
+          <div className="ex-topo-acoes">
+            {porTratar.length > 1 && <button className="chip" onClick={passar}>Saltar</button>}
+            {l.state === 'open' && <button className="chip" disabled={busy} onClick={() => agir(async () => { await post(`lines/${l.id}/ignore`, {}); const s = seguinteDe(linhas, l.id); setEmLinha(s ? s.id : null); setUltimo(null); aoTopo() })}>Pôr de lado</button>}
+          </div>
+        </div>
+      </div>
+    )
+    return (
+      <Lancar key={`${l.id}:${l.remaining}`} backLabel="Extracto" onBack={() => { setEmLinha(null); setUltimo(null); aoTopo() }}
+        linha={{ id: l.id, date: l.date, valor: l.remaining, description: l.description, method: l.paymentMethod, sug: l.sug, topo,
+          onSaved: async (r) => {
+            const aviso = r.aviso ? ' ' + r.aviso.trim() : ''
+            let novo: any
+            try { novo = await carregarLinhas(imp!) } catch { setEmLinha(null); setUltimo(null); setMsg({ kind: 'ok', text: r.texto + aviso }); return }
+            const mesma = novo.lines.find((x: any) => x.id === l.id && aberta(x))
+            if (mesma) { setUltimo(`${r.texto} Faltam ${fmtMT(Math.abs(mesma.remaining))} desta linha.${aviso}`); aoTopo(); return }
+            const s = seguinteDe(novo.lines, l.id)
+            if (s) { setEmLinha(s.id); setUltimo(r.texto + aviso); aoTopo(); return }
+            setEmLinha(null); setUltimo(null); setFiltro('done'); setMsg({ kind: 'ok', text: `${r.texto} Este extracto ficou todo tratado.${aviso}` }); aoTopo()
+          } }} />
+    )
+  }
+
+  // ── Rever um extracto ──
+  if (modo === 'rever') {
+    const nAbertas = L ? L.counts.open + L.counts.partial : 0
+    const lista = linhas.filter(l => filtro === 'open' ? aberta(l) : l.state === filtro)
+    const abrirEscolha = async (l: any) => {
+      if (escolher?.id === l.id) { setEscolher(null); return }
+      setEscolher({ id: l.id, entries: null, sel: [] })
+      try { const r = await api(`/api/v1/statements/lines/${l.id}/entries`); setEscolher({ id: l.id, entries: r.entries || [], sel: [] }) }
+      catch (e: any) { setEscolher(null); falha(e, 'Não foi possível procurar os lançamentos.') }
+    }
+    const usarData = (l: any) => {
+      const outros = l.linked.filter((e: any) => e.date !== l.date)
+      const meses = [...new Set(outros.map((e: any) => String(e.date).slice(0, 7)).filter((m: string) => m !== l.date.slice(0, 7)))] as string[]
+      setAsk({
+        text: `Pôr ${outros.length === 1 ? 'o lançamento' : `os ${outros.length} lançamentos`} com a data do extracto, ${dataPt(l.date)}?`,
+        detail: meses.length ? `${outros.length === 1 ? 'Sai' : 'Saem'} das contas de ${meses.map(m => mesNome(m).toLowerCase()).join(' e ')} e ${outros.length === 1 ? 'passa' : 'passam'} a contar nas de ${mesNome(l.date.slice(0, 7)).toLowerCase()}. O valor não muda.` : 'Continua nas contas do mesmo mês. O valor não muda.',
+        yes: 'Usar a data do extracto',
+        run: () => agir(() => post(`lines/${l.id}/use-date`), 'Data acertada pelo extracto.'),
+      })
+    }
+    return (
+      <main className="reception extractos">
+        <div className="page-head">
+          <h1>{info?.accountName || 'Extracto'}</h1>
+          <button className="btn-ghost btn-sm" onClick={voltar}><i className="ti ti-arrow-left" aria-hidden="true"></i> Extractos</button>
+        </div>
+        {info && <p className="ex-sub">{[exPeriodo(info.periodFrom, info.periodTo), info.filename].filter(Boolean).join(' · ')}</p>}
+        {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
+        {!L && <p className="empty">A carregar…</p>}
+        {L && (
+          <>
+            <div className="seg ex-filtro" role="tablist" aria-label="Estado dos movimentos">
+              {([['open', 'Por tratar', nAbertas], ['done', 'Tratados', L.counts.done], ['ignored', 'De lado', L.counts.ignored]] as const).map(([k, t, n]) => (
+                <button key={k} role="tab" aria-selected={filtro === k} className={filtro === k ? 'on' : ''} onClick={() => { setFiltro(k); setEscolher(null) }}>{t} · {n}</button>
+              ))}
+            </div>
+            {filtro === 'open' && nAbertas > 0 && <p className="hint" style={{ margin: '0 0 10px' }}>Com a factura na mão, lança cada movimento. Só o que lançares entra nas contas.</p>}
+            {lista.length === 0 ? (
+              <div className="hoje-vazio"><i className="ti ti-circle-check" aria-hidden="true"></i> {filtro === 'open' ? 'Este extracto está todo tratado.' : filtro === 'done' ? 'Ainda nenhum movimento tratado.' : 'Nenhum movimento posto de lado.'}</div>
+            ) : (
+              <div className="ex-lista">
+                {lista.map((l: any) => (
+                  <div key={l.id} className={`ex-l ${l.state}`}>
+                    <div className="ex-l-cab">
+                      <span className="ex-l-data">{diaCurto(l.date)}</span>
+                      <span className="ex-l-desc">{l.description || 'Sem descrição'}</span>
+                      <span className={`lanc-recent-val ${l.amount < 0 ? 'cost' : 'rev'}`}>{exValor(l.amount)}</span>
+                    </div>
+                    {(l.reference || l.state === 'partial' || (aberta(l) && l.sug?.categoryName && !l.candidates.length)) && (
+                      <div className="ex-l-sub">{[l.reference ? `ref. ${l.reference}` : null,
+                        l.state === 'partial' ? `lançados ${fmtMT(Math.abs(l.allocated))}, faltam ${fmtMT(Math.abs(l.remaining))}` : null,
+                        aberta(l) && l.sug?.categoryName && !l.candidates.length ? `sugestão: ${l.sug.categoryName}` : null].filter(Boolean).join(' · ')}</div>
+                    )}
+                    {l.linked.map((e: any) => (
+                      <div key={e.id} className="ex-lig">
+                        <i className="ti ti-link" aria-hidden="true"></i>
+                        <span className="ex-lig-t">
+                          <strong>{[e.category, e.plate].filter(Boolean).join(' · ') || 'Lançamento'}</strong>
+                          <small>{[e.department, l.linked.length > 1 ? fmtMT(Math.abs(e.valor)) : null, e.date !== l.date ? `com data de ${diaCurto(e.date)}` : null,
+                            e.source === 'os' ? 'pagamento do carro' : null, e.hasReceipt ? 'com factura' : 'sem factura',
+                            e.pendingReview ? `lançado por ${e.createdByName || 'equipa'}, ainda fora das contas` : !e.validated ? 'por confirmar' : null].filter(Boolean).join(' · ')}</small>
+                        </span>
+                        <span className="ex-lig-a">
+                          {!e.validated && <button className="btn-validar" disabled={busy} onClick={() => agir(() => api(`/api/v1/ledger/${e.id}/confirm`, { method: 'POST', body: JSON.stringify({ confirmed: true }) }))}>Confirmar</button>}
+                          <button className="lanc-ctx-b" disabled={busy} onClick={() => agir(() => post(`lines/${l.id}/unlink`, { entryId: e.id }), 'Desligado. O lançamento continua nas contas, como estava.')}>Desligar</button>
+                        </span>
+                      </div>
+                    ))}
+                    {l.linked.some((e: any) => e.date !== l.date) && <button className="lanc-link ex-usar-data" disabled={busy} onClick={() => usarData(l)}>Usar a data do extracto ({diaCurto(l.date)})</button>}
+                    {aberta(l) && l.candidates.map((c: any, i: number) => (
+                      <div key={i} className={`ex-cand ${c.strong || c.open ? '' : 'fraco'}`}>
+                        <span>{c.open ? (l.amount < 0 ? 'Estava por pagar' : 'Estava por receber') : c.strong ? 'Parece ser este' : 'Pode ser este'}: <strong>{[c.category, c.plate, c.description || c.counterparty].filter(Boolean).join(' · ') || 'sem categoria'}</strong>
+                          {[c.open ? null : `com data de ${diaCurto(c.date)}`, c.carPayment ? 'pagamento do carro' : null, c.team ? `lançado por ${c.createdByName || 'equipa'}` : null].filter(Boolean).map(t => ` · ${t}`).join('')}</span>
+                        <button className="btn-validar" disabled={busy} onClick={() => agir(() => post(`lines/${l.id}/link`, { entryIds: c.ids }), c.open ? `Marcado como ${l.amount < 0 ? 'pago' : 'recebido'} a ${dataPt(l.date)}.` : 'Ligado ao lançamento que já existia.')}>{c.open ? (l.amount < 0 ? 'Foi este pagamento' : 'Foi este recebimento') : 'É este'}</button>
+                      </div>
+                    ))}
+                    {aberta(l) && (
+                      <div className="ex-l-acoes">
+                        {/* com um lançamento que parece ser este, o primeiro passo é «É este»: o Lançar fica discreto, para não duplicar */}
+                        <button className={`ex-lancar ${l.candidates.length ? 'btn-ghost btn-sm' : 'btn-validar'}`} onClick={() => { setEscolher(null); setEmLinha(l.id); setUltimo(null); setMsg(null); aoTopo() }}>{l.state === 'partial' ? 'Lançar o resto' : 'Lançar'}</button>
+                        <button className="btn-ghost btn-sm" aria-expanded={escolher?.id === l.id} onClick={() => abrirEscolha(l)}>Já está lançado</button>
+                        {l.state === 'open' && <button className="btn-ghost btn-sm" disabled={busy} onClick={() => agir(() => post(`lines/${l.id}/ignore`, {}), 'Posto de lado. Não entra nas contas.')}>Pôr de lado</button>}
+                      </div>
+                    )}
+                    {escolher?.id === l.id && (
+                      <div className="ex-escolher">
+                        {!escolher!.entries ? <div className="lanc-nature">A procurar…</div> : escolher!.entries.length === 0 ? (
+                          <div className="lanc-nature">Não há lançamentos por ligar que caibam neste movimento ({l.amount < 0 ? 'gastos' : 'recebimentos'} até {fmtMT(Math.abs(l.remaining))}, nos dois meses à volta).</div>
+                        ) : (
+                          <>
+                            <div className="lanc-nature" style={{ marginTop: 0, marginBottom: 6 }}>Escolhe o lançamento, ou os lançamentos, que este movimento pagou.</div>
+                            {escolher!.entries.map((e: any) => {
+                              const on = escolher!.sel.includes(e.id)
+                              return (
+                                <button key={e.id} role="checkbox" aria-checked={on} className={`ex-esc-l ${on ? 'on' : ''}`} onClick={() => setEscolher({ ...escolher!, sel: on ? escolher!.sel.filter(x => x !== e.id) : [...escolher!.sel, e.id] })}>
+                                  <span className={`ct-visto ${on ? 'on' : ''}`} aria-hidden="true">{on && <i className="ti ti-check"></i>}</span>
+                                  <span className="ex-esc-t"><strong>{[e.category, e.plate].filter(Boolean).join(' · ') || 'Lançamento'}</strong>
+                                    <small>{[e.description || e.counterparty, e.open ? (l.amount < 0 ? 'por pagar' : 'por receber') : diaCurto(e.date), e.carPayment ? 'pagamento do carro' : null].filter(Boolean).join(' · ')}</small></span>
+                                  <span className="lanc-recent-val">{fmtMT(Math.abs(e.valor))}</span>
+                                </button>
+                              )
+                            })}
+                            <div className="wf-nav" style={{ marginTop: 10 }}>
+                              <button className="btn-ghost btn-sm" onClick={() => setEscolher(null)}>Cancelar</button>
+                              <button className="btn-primary btn-sm" disabled={busy || !escolher!.sel.length} onClick={() => { const ids = escolher!.sel; agir(async () => { await post(`lines/${l.id}/link`, { entryIds: ids }); setEscolher(null) }, ids.length === 1 ? 'Ligado ao lançamento.' : `Ligado a ${ids.length} lançamentos.`) }}>
+                                Ligar{escolher!.sel.length ? ` (${fmtMT(escolher!.entries.filter((e: any) => escolher!.sel.includes(e.id)).reduce((a: number, e: any) => a + Math.abs(e.valor), 0))})` : ''}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {l.state === 'ignored' && (
+                      <div className="ex-l-acoes"><button className="btn-ghost btn-sm" disabled={busy} onClick={() => agir(() => post(`lines/${l.id}/ignore`, { ignored: false }), 'Reposto: volta a estar por tratar.')}>Repor</button></div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="lanc-link ex-apagar" onClick={() => setAsk({
+              text: 'Apagar este extracto?',
+              detail: `Saem os ${L.total} movimentos carregados deste ficheiro. Os lançamentos que fizeste a partir dele ficam nas contas, como estão; só deixam de estar ligados ao extracto.`,
+              yes: 'Apagar o extracto', danger: true,
+              run: async () => {
+                try { const r = await api(`/api/v1/statements/imports/${imp}`, { method: 'DELETE' }); setMsg({ kind: 'ok', text: `Extracto apagado.${r.entriesKept ? ` ${r.entriesKept === 1 ? 'Ficou 1 lançamento' : `Ficaram ${r.entriesKept} lançamentos`} nas contas.` : ''}` }); voltar() }
+                catch (e: any) { falha(e, 'Não foi possível apagar.') }
+              } })}><i className="ti ti-trash" aria-hidden="true"></i> Apagar este extracto</button>
+          </>
+        )}
+        <ConfirmBox ask={ask} onYes={() => { const a = ask; setAsk(null); a?.run?.() }} onNo={() => setAsk(null)} />
+      </main>
+    )
+  }
+
+  // ── Entrada: os extractos carregados e as contas ──
+  const guardarConta = async () => {
+    if (!conta || busy) return
+    setBusy(true)
+    try { await api(`/api/v1/statements/accounts/${conta.id}`, { method: 'PATCH', body: JSON.stringify({ name: conta.name.trim(), paymentMethod: conta.paymentMethod }) }); setConta(null); await carregar() }
+    catch (e: any) { falha(e, 'Não foi possível guardar a conta.') }
+    finally { setBusy(false) }
+  }
+  return (
+    <main className="reception extractos">
+      <div className="page-head">
+        <h1>Extractos</h1>
+        {d && d.imports.length > 0 && <button className="btn-primary btn-sm" onClick={() => { setMsg(null); setModo('carregar'); aoTopo() }}><i className="ti ti-upload" aria-hidden="true"></i> Carregar</button>}
+      </div>
+      {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
+      {erro && <div className="banner err" style={{ marginBottom: 12 }}>{erro}</div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && d.imports.length === 0 && (
+        <section className="lanc-card ex-vazio">
+          <h2>Confere o banco com as tuas contas</h2>
+          <ol className="ex-passos">
+            <li><strong>Carrega o extracto</strong> do banco ou da carteira, em Excel, CSV ou PDF.</li>
+            <li><strong>A app separa os movimentos</strong> e reconhece os que já estão lançados.</li>
+            <li><strong>Lanças os que faltam</strong>, com a factura na mão. Só o que lançares entra nas contas.</li>
+          </ol>
+          <button className="btn-primary" onClick={() => { setMsg(null); setModo('carregar'); aoTopo() }}><i className="ti ti-upload" aria-hidden="true"></i> Carregar um extracto</button>
+        </section>
+      )}
+      {d && d.imports.length > 0 && (
+        <>
+          <h2 className="sec-title">{d.open > 0 ? `Por tratar · ${d.open}` : 'Extractos carregados'}</h2>
+          <div className="ex-imps">
+            {d.imports.map((i: any) => {
+              const falta = i.open + i.partial, feito = i.total - falta
+              return (
+                <button key={i.id} className="ex-imp" onClick={() => abrir(i.id)}>
+                  <span className="ex-imp-t"><strong>{i.accountName}</strong><span>{exPeriodo(i.periodFrom, i.periodTo)}</span></span>
+                  <span className="os-progress-bar" aria-hidden="true"><span className="os-progress-fill" style={{ display: 'block', width: `${i.total ? Math.round(feito / i.total * 100) : 100}%` }}></span></span>
+                  <span className="ex-imp-s">{falta === 0 ? 'Tudo tratado' : falta === 1 ? '1 movimento por tratar' : `${falta} movimentos por tratar`} · {i.total} no total{i.filename ? ` · ${i.filename}` : ''}</span>
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {d && d.accounts.length > 0 && (
+        <>
+          <h2 className="sec-title" style={{ marginTop: 22 }}>Contas</h2>
+          <div className="ex-contas">
+            {d.accounts.filter((c: any) => c.active).map((c: any) => conta?.id === c.id ? (
+              <div key={c.id} className="ex-conta editar">
+                <label className="fl" htmlFor="ex-conta-nome">Nome</label>
+                <input id="ex-conta-nome" value={conta!.name} maxLength={60} onChange={e => setConta({ ...conta!, name: e.target.value })} />
+                <div className="chips" role="group" aria-label="O que é" style={{ marginTop: 8 }}>
+                  {EX_METODOS.map(([k, l]) => <button key={k} className={`chip ${conta!.paymentMethod === k ? 'on' : ''}`} aria-pressed={conta!.paymentMethod === k} onClick={() => setConta({ ...conta!, paymentMethod: k })}>{l}</button>)}
+                </div>
+                <div className="wf-nav" style={{ marginTop: 10 }}>
+                  <button className="btn-ghost btn-sm" onClick={() => setConta(null)}>Cancelar</button>
+                  <button className="btn-primary btn-sm" disabled={busy || conta!.name.trim().length < 2} onClick={guardarConta}>Guardar</button>
+                </div>
+              </div>
+            ) : (
+              <div key={c.id} className="ex-conta">
+                <span className="ex-conta-t"><strong>{c.name}</strong><small>{LANC_METHOD_LABEL[c.paymentMethod] || c.paymentMethod}{c.lastLine ? ` · movimentos até ${dataPt(c.lastLine)}` : ' · sem extractos'}</small></span>
+                <button className="lanc-ctx-b" onClick={() => setConta({ id: c.id, name: c.name, paymentMethod: c.paymentMethod })}>Mudar</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </main>
+  )
+}
+
+// ── SALÁRIOS — pessoas, regras e a folha de cada mês (v119, só o dono) ──
+// A folha de um mês calcula-se na hora: o salário de cada pessoa, menos as faltas e as horas em falta (se passarem
+// a tolerância), mais a comissão que vem das Contas do mês, os fixos e os bónus, menos os descontos (até um terço
+// do que ganhou) e os adiantamentos. O dono pode sempre escrever o valor à mão. Fechar a folha lança os salários
+// nas contas (já pagos, por pagar, ou nada se já foram lançados à mão); reabrir apaga esses lançamentos.
+const SAL_DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
+const SAL_ORDEM = ['1', '2', '3', '4', '5', '6', '0']       // a semana começa à segunda
+const SAL_ACERTOS: [string, string][] = [['bonus', 'Bónus'], ['deduction', 'Desconto'], ['advance', 'Adiantamento']]
+const SAL_MODOS: [string, string][] = [['paid', 'Já paguei'], ['open', 'Ainda não paguei'], ['none', 'Já estão lançados']]
+const salNum = (v: any) => String(Math.round(Number(v) * 100) / 100).replace('.', ',')
+const salHoras = (v: any) => `${salNum(v)} h`
+const salDia = (d: string) => { const t = new Date(d + 'T12:00:00').toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', ''); return t.charAt(0).toUpperCase() + t.slice(1) }
+const salParaNumero = (s: any) => { const t = String(s ?? '').replace(/\s/g, '').replace(',', '.'); const n = /^\d+(\.\d+)?$/.test(t) ? parseFloat(t) : NaN; return isFinite(n) ? n : NaN }
+function Interruptor({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`sw ${on ? 'on' : ''}`} onClick={() => onChange(!on)}><span /></button>
+}
+type SalDizer = (k: 'err' | 'ok', t: string, a?: { rotulo: string; fazer: () => void }) => void
+
+function Salarios({ onContas }: { onContas?: () => void }) {
+  const [aba, setAba] = useState<'folha' | 'pessoas' | 'regras'>('folha')
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string; acao?: { rotulo: string; fazer: () => void } } | null>(null)
+  const say: SalDizer = (kind, text, acao) => { setMsg({ kind, text, ...(acao ? { acao } : {}) }); window.scrollTo(0, 0) }
+  const ir = (a: 'folha' | 'pessoas' | 'regras') => { setAba(a); setMsg(null); window.scrollTo(0, 0) }
+  return (
+    <main className="reception salarios">
+      <div className="page-head"><h1>Salários</h1></div>
+      <div className="ct-abas" role="tablist" aria-label="Partes dos salários">
+        {([['folha', 'Folha do mês'], ['pessoas', 'Pessoas'], ['regras', 'Regras']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={aba === k} className={aba === k ? 'on' : ''} onClick={() => ir(k)}>{l}</button>
+        ))}
+      </div>
+      {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
+      {aba === 'folha' && <SalFolha say={say} limpar={() => setMsg(null)} irPara={ir} onContas={onContas} />}
+      {aba === 'pessoas' && <SalPessoas say={say} />}
+      {aba === 'regras' && <SalRegras say={say} />}
+    </main>
+  )
+}
+
+// ── A folha do mês ──
+function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: () => void; irPara: (a: 'pessoas' | 'regras') => void; onContas?: () => void }) {
+  const hoje = dataLocal()
+  // até meio do mês, o que se costuma estar a fechar é o mês anterior
+  const [mes, setMes] = useState(() => Number(hoje.slice(8, 10)) <= 15 ? mesSomar(hoje.slice(0, 7), -1) : hoje.slice(0, 7))
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [aberta, setAberta] = useState<string | null>(null)
+  const [ed, setEd] = useState<any>(null)            // o que se está a escrever para a pessoa aberta
+  const [fechar, setFechar] = useState<{ mode: string; date: string; method: string } | null>(null)
+  const [ask, setAsk] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const carregar = async () => {
+    setErro(null)
+    try { const r = await api(`/api/v1/payroll/month?month=${mes}`); setD(r); return r }
+    catch (e: any) { setErro(e?.message || 'Não foi possível carregar a folha.'); return null }
+  }
+  useEffect(() => { setD(null); setAberta(null); setEd(null); setFechar(null); carregar() }, [mes])
+  const rascunho = d?.status === 'draft'
+  const paraForm = (e: any) => ({ absences: [...(e?.absences || [])], granted: [...(e?.granted || [])], deficit: e?.deficit_hours ? salNum(e.deficit_hours) : '',
+    items: (e?.items || []).map((i: any) => ({ kind: i.kind, label: i.label, amount: String(i.amount), ...(i.from ? { from: i.from } : {}) })),
+    over: e?.override_net == null ? '' : String(e.override_net), comOver: e?.override_net != null, note: e?.note || '', novaFalta: '', novoDado: '' })
+  const mudou = (p: any) => !!p && !!ed && JSON.stringify({ ...ed, novaFalta: '', novoDado: '' }) !== JSON.stringify(paraForm(p.entradas))
+  const pessoaAberta = d?.people?.find((x: any) => x.staffId === aberta)
+  const porGuardar = rascunho && mudou(pessoaAberta)
+  // Antes de sair de uma pessoa com alterações por guardar, pergunta.
+  const seguro = (fazer: () => void) => {
+    if (!porGuardar) { fazer(); return }
+    setAsk({ text: `Sair sem guardar o que mudaste em ${pessoaAberta.name}?`, detail: 'As faltas e os acertos que escreveste perdem-se.', yes: 'Sair sem guardar', danger: true, run: fazer })
+  }
+  const abrir = (p: any) => seguro(() => {
+    if (aberta === p.staffId) { setAberta(null); setEd(null); return }
+    setAberta(p.staffId); setEd(rascunho ? paraForm(p.entradas) : null)
+  })
+  const guardar = async (p: any) => {
+    if (busy || !ed) return
+    const horas = ed.deficit.trim() === '' ? 0 : salParaNumero(ed.deficit)
+    if (isNaN(horas) || horas < 0) { say('err', 'As horas em falta são um número (por exemplo, 6,5).'); return }
+    const itens = ed.items.filter((i: any) => String(i.label).trim() || String(i.amount).trim())
+    if (itens.some((i: any) => !String(i.label).trim() || !(parseFloat(i.amount) > 0))) { say('err', 'Cada acerto precisa de uma descrição e de um valor.'); return }
+    const over = ed.comOver ? parseFloat(ed.over) : null
+    if (ed.comOver && !(over! >= 0)) { say('err', 'Escreve o valor a pagar (ou desliga «Escrever o valor à mão»).'); return }
+    setBusy(true)
+    try {
+      await api(`/api/v1/payroll/month/${mes}/staff/${p.staffId}`, { method: 'PUT', body: JSON.stringify({
+        absences: ed.absences, granted: ed.granted, deficitHours: horas,
+        items: itens.map((i: any) => ({ kind: i.kind, label: String(i.label).trim(), amount: parseFloat(i.amount), ...(i.from ? { from: i.from } : {}) })),
+        overrideNet: over, note: ed.note.trim() || null }) })
+      const r = await carregar()
+      const novo = r?.people?.find((x: any) => x.staffId === p.staffId)
+      if (novo) setEd(paraForm(novo.entradas))
+      limpar()
+    } catch (e: any) { say('err', e?.message || 'Não guardou.') }
+    finally { setBusy(false) }
+  }
+  const juntarDia = (campo: 'absences' | 'granted', dia: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia) || dia.slice(0, 7) !== mes) return
+    const outro = campo === 'absences' ? 'granted' : 'absences'
+    setEd((e: any) => ({ ...e, [campo]: [...new Set([...e[campo], dia])].sort(), [outro]: e[outro].filter((x: string) => x !== dia), novaFalta: '', novoDado: '' }))
+  }
+  const fecharFolha = async () => {
+    if (!fechar || busy) return
+    setBusy(true)
+    try {
+      const r = await api(`/api/v1/payroll/month/${mes}/close`, { method: 'POST', body: JSON.stringify(fechar.mode === 'paid' ? { mode: 'paid', date: fechar.date, method: fechar.method } : { mode: fechar.mode }) })
+      const modo = fechar.mode
+      setFechar(null); setAberta(null); setEd(null); await carregar()
+      const feitos = r.entries === 1 ? '1 lançamento feito' : `${r.entries} lançamentos feitos`
+      say('ok', modo === 'none' ? `Folha de ${mesNome(mes).toLowerCase()} fechada, sem lançar nada nas contas.`
+        : `Folha de ${mesNome(mes).toLowerCase()} fechada: ${feitos} nas contas, ${fmtMT(r.total)} no total.${modo === 'open' ? ' Ficam por pagar: marca cada um como pago em Contas do mês, nos Pendentes.' : ''}`,
+        modo !== 'none' && onContas ? { rotulo: 'Ver nas Contas do mês', fazer: onContas } : undefined)
+    } catch (e: any) { say('err', e?.message || 'Não foi possível fechar a folha.') }
+    finally { setBusy(false) }
+  }
+  const reabrir = () => setAsk({
+    text: `Reabrir a folha de ${mesNome(mes).toLowerCase()}?`,
+    detail: `${!d.entries?.length ? 'A folha volta a poder ser mudada.' : d.entries.length === 1 ? 'O lançamento que esta folha fez é apagado das contas, e a folha volta a poder ser mudada.' : `Os ${d.entries.length} lançamentos que esta folha fez são apagados das contas, e a folha volta a poder ser mudada.`} Ao fechá-la outra vez, fica tudo lançado de novo.`,
+    yes: 'Reabrir a folha', danger: true,
+    run: async () => {
+      setBusy(true)
+      try { const r = await api(`/api/v1/payroll/month/${mes}/reopen`, { method: 'POST', body: '{}' }); await carregar(); say('ok', r.removed ? 'Folha reaberta. Os lançamentos que ela tinha feito saíram das contas.' : 'Folha reaberta.') }
+      catch (e: any) { say('err', e?.message || 'Não foi possível reabrir.') }
+      finally { setBusy(false) }
+    } })
+  const desligarFixo = async (f: any) => {
+    if (busy) return
+    setBusy(true)
+    try { await api(`/api/v1/ledger/fixed/${f.id}`, { method: 'PATCH', body: JSON.stringify({ active: false }) }); await carregar(); say('ok', `«${f.name}» saiu dos custos fixos de todos os meses. Os salários passam a entrar nas contas pela folha.`) }
+    catch (e: any) { say('err', e?.message || 'Não foi possível desligar.') }
+    finally { setBusy(false) }
+  }
+
+  const diasMes = (() => { const [y, m] = mes.split('-').map(Number); return new Date(y, m, 0).getDate() })()
+  const minDia = `${mes}-01`, maxDia = `${mes}-${String(diasMes).padStart(2, '0')}`
+  const mesSeg = mesNome(mesSomar(mes, 1)).toLowerCase()
+  // A conta de uma pessoa, linha a linha (a mesma no rascunho e na folha fechada).
+  const conta = (p: any) => {
+    const des = p.descontos, def = p.defice
+    return (
+      <dl className="ct-conta pf-conta dc-conta sal-conta">
+        <div><dt>Salário{p.proporcional && <small>proporcional: esteve cá de {diaCurto(p.periodo?.de)} a {diaCurto(p.periodo?.ate)}; o salário inteiro é {fmtMT(p.base)}</small>}</dt><dd>{fmtMT(p.baseMes)}</dd></div>
+        {p.faltas.horas > 0 && <div className="sal-menos"><dt>{p.faltas.dias.length === 1 ? '1 falta' : `${p.faltas.dias.length} faltas`}<small>{p.faltas.dias.map((x: string) => diaCurto(x)).join(', ')} · {salHoras(p.faltas.horas)} de {salHoras(p.horasPrevistas)} previstas</small></dt><dd>−{fmtMT(p.faltas.valor)}</dd></div>}
+        {p.dados.dias.length > 0 && <div><dt>{p.dados.dias.length === 1 ? '1 dia dado pela oficina' : `${p.dados.dias.length} dias dados pela oficina`}<small>{p.dados.dias.map((x: string) => diaCurto(x)).join(', ')} · não é falta e sai das horas previstas</small></dt><dd>—</dd></div>}
+        {def.horas > 0 && <div className={def.aplica ? 'sal-menos' : ''}><dt>Horas em falta: {salHoras(def.horas)}<small>{def.aplica ? `passa a tolerância de ${salNum(def.tolerancia)}% (${salHoras(def.limite)}): descontam todas` : `dentro da tolerância de ${salNum(def.tolerancia)}% (${salHoras(def.limite)}): não desconta`}</small></dt><dd>{def.aplica ? `−${fmtMT(def.valor)}` : fmtMT(0)}</dd></div>}
+        {p.comissao && <div><dt>Comissão<small>{p.comissao.share < 100 ? `${salNum(p.comissao.share)}% da comissão de ${p.comissao.departmentName}: ` : ''}{salNum(p.comissao.percent)}% de {fmtMT(Math.max(0, p.comissao.base))}, {p.comissao.departmentName} antes dos salários</small></dt><dd>+{fmtMT(p.comissao.valor)}</dd></div>}
+        {p.extrasRecibo.map((x: any, i: number) => <div key={'f' + i}><dt>{x.name}<small>todos os meses</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
+        {p.bonus.map((x: any, i: number) => <div key={'b' + i}><dt>{x.label}<small>bónus</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
+        {(des.total > 0 || p.adiantado > 0) && <div className="sal-sub"><dt>Ganhou no mês</dt><dd>{fmtMT(p.bruto)}</dd></div>}
+        {des.pedidos.map((x: any, i: number) => des.porDescontar > 0
+          ? <div key={'d' + i}><dt>{x.label}<small>desconto pedido</small></dt><dd>{fmtMT(x.amount)}</dd></div>
+          : <div key={'d' + i} className="sal-menos"><dt>{x.label}<small>desconto</small></dt><dd>−{fmtMT(x.amount)}</dd></div>)}
+        {des.porDescontar > 0 && <div className="sal-menos sal-descontado"><dt>Descontado este mês</dt><dd>−{fmtMT(des.aplicado)}</dd></div>}
+        {des.porDescontar > 0 && <div className="sal-nota"><dt>Os descontos não passam de um terço do que ganhou. Os outros {fmtMT(des.porDescontar)} {rascunho ? `seguem para ${mesSeg} ao fechar a folha` : `seguiram para ${mesSeg}`}.</dt></div>}
+        {p.adiantamentos.map((x: any, i: number) => <div key={'a' + i} className="sal-menos"><dt>{x.label}<small>adiantamento, já entregue</small></dt><dd>−{fmtMT(x.amount)}</dd></div>)}
+        <div className="tot final pos"><dt>A pagar</dt><dd>{fmtMT(p.aPagar)}</dd></div>
+        {p.overrideNet != null && <div className="sal-nota"><dt>Valor escrito à mão. Pela conta, eram {fmtMT(p.liquido)}.</dt></div>}
+        {p.extrasAParte.map((x: any, i: number) => <div key={'p' + i} className="sal-aparte"><dt>{x.name}<small>pago à parte, fora do recibo</small></dt><dd>{fmtMT(x.amount)}</dd></div>)}
+      </dl>
+    )
+  }
+  const resumo = (p: any) => [p.faltas.dias.length ? (p.faltas.dias.length === 1 ? '1 falta' : `${p.faltas.dias.length} faltas`) : null,
+    p.defice.aplica ? `${salHoras(p.defice.horas)} em falta` : null, p.comissao?.valor > 0 ? 'com comissão' : null,
+    p.descontos.aplicado > 0 ? 'com desconto' : null, p.adiantado > 0 ? 'com adiantamento' : null, p.overrideNet != null ? 'valor à mão' : null,
+    p.aParte > 0 ? `mais ${fmtMT(p.aParte)} à parte` : null].filter(Boolean).join(' · ')
+  const pagamentos = (p: any) => (d.entries || []).filter((e: any) => e.staffId === p.staffId)
+
+  return (
+    <>
+      <div className="g-mes">
+        <button className="btn-ghost btn-sm" onClick={() => seguro(() => setMes(mesSomar(mes, -1)))} aria-label="Mês anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
+        <span>{mesNome(mes)}</span>
+        <button className="btn-ghost btn-sm" onClick={() => seguro(() => setMes(mesSomar(mes, 1)))} disabled={mes >= hoje.slice(0, 7)} aria-label="Mês seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      {erro && <div className="banner err" style={{ marginBottom: 12 }}><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && d.people.length === 0 && (
+        <section className="lanc-card sal-vazio">
+          <h2>Ainda não há pessoas nesta folha</h2>
+          <p>Junta as pessoas a quem a oficina paga e o que cada uma ganha. A folha de cada mês faz a conta do que há a pagar.</p>
+          <button className="btn-primary" onClick={() => irPara('pessoas')}><i className="ti ti-user-plus" aria-hidden="true"></i> Juntar pessoas</button>
+        </section>
+      )}
+      {d && d.people.length > 0 && (
+        <>
+          {d.status === 'closed' ? (
+            <div className="sal-estado" role="status">
+              <i className="ti ti-lock" aria-hidden="true"></i>
+              <span><strong>Folha fechada</strong> a {dataPt(d.closed.at)}{d.closed.by ? ` por ${d.closed.by}` : ''}.{' '}
+                {d.closed.mode === 'none' ? 'Não lançou nada nas contas: os salários deste mês foram lançados à mão.'
+                  : d.porPagar > 0 ? `Há ${fmtMT(d.porPagar)} por pagar: marca cada pagamento em Contas do mês, nos Pendentes.`
+                  : d.pago > 0 ? `Paga: ${fmtMT(d.pago)}.` : ''}</span>
+            </div>
+          ) : (
+            <p className="hint sal-intro">{salHoras(d.horasMes)} de trabalho previstas em {mesNome(mes).toLowerCase()}{d.fechados.length ? `, com ${d.fechados.length === 1 ? '1 dia fechado' : `${d.fechados.length} dias fechados`} (${d.fechados.map((f: any) => diaCurto(f.day)).join(', ')})` : ''}. Toca numa pessoa para escrever as faltas ou acertar o valor.</p>
+          )}
+          {(d.mudou || []).map((m: any, i: number) => (
+            <div key={'m' + i} className="sal-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>As contas de {mesNome(mes).toLowerCase()} mudaram depois de a folha fechar: a comissão de {m.departmentName} seria agora {fmtMT(m.agora)}, e na folha está {fmtMT(m.naFolha)}. Para acertar, reabre a folha.</span></div>
+          ))}
+          {(d.avisos || []).map((a: string, i: number) => (
+            <div key={i} className="sal-aviso"><i className="ti ti-info-circle" aria-hidden="true"></i><span>{a}{a.includes('Regras') && <> <button type="button" className="sal-ir" onClick={() => irPara('regras')}>Ir às regras</button></>}{a.includes('Pessoas') && <> <button type="button" className="sal-ir" onClick={() => irPara('pessoas')}>Ir às pessoas</button></>}</span></div>
+          ))}
+          {rascunho && (d.fixosDePessoal || []).map((f: any) => (
+            <div key={f.id} className="sal-aviso sal-fixo"><i className="ti ti-info-circle" aria-hidden="true"></i>
+              <span>Nos custos fixos de todos os meses tens «{f.name}» ({fmtMT(f.amount)}). Com a folha a lançar os salários, esse custo fixo fica a contar a dobrar no que há para pagar no mês. <button type="button" className="sal-ir" disabled={busy} onClick={() => desligarFixo(f)}>Desligar esse custo fixo</button></span></div>
+          ))}
+          <div className="pessoa-lista sal-lista">
+            {d.people.map((p: any) => {
+              const ab = aberta === p.staffId, pg = d.status === 'closed' ? pagamentos(p) : []
+              return (
+                <div key={p.staffId} className={`pessoa sal-p ${ab ? 'aberta' : ''}`}>
+                  <button className="pessoa-main" aria-expanded={ab} onClick={() => abrir(p)}>
+                    <span className="pessoa-av" aria-hidden="true">{(p.name || '?').trim()[0]?.toUpperCase()}</span>
+                    <span className="pessoa-txt"><strong>{p.name}</strong><span>{[p.roleTitle, resumo(p)].filter(Boolean).join(' · ') || (p.department || 'Toda a oficina')}</span></span>
+                    <span className="sal-p-val"><small>A pagar</small><strong>{fmtMT(p.aPagar)}</strong></span>
+                  </button>
+                  {ab && (
+                    <div className="pessoa-det sal-det">
+                      {conta(p)}
+                      {p.avisos.map((a: string, i: number) => <div key={i} className="sal-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>{a}</span></div>)}
+                      {p.note && !ed && <p className="hint" style={{ margin: '8px 0 0' }}>Nota: {p.note}</p>}
+                      {pg.length > 0 && (
+                        <div className="sal-pagos" role="group" aria-label="Como ficou nas contas">
+                          {pg.map((e: any) => <div key={e.id}><span>{e.description || e.category}<small>{e.category}</small></span><span>{fmtMT(e.valor)}<small>{e.open ? 'por pagar' : `pago a ${diaCurto(e.date)}${e.method ? `, ${(LANC_METHOD_LABEL[e.method] || '').toLowerCase()}` : ''}`}{e.inStatement ? ' · no extracto' : ''}</small></span></div>)}
+                        </div>
+                      )}
+                      {ed && rascunho && (
+                        <div className="sal-ed">
+                          {p.attendanceApplies ? (
+                            <>
+                              {([['absences', 'Faltas', 'novaFalta', 'Juntar falta', 'Dias inteiros em que não veio. Descontam sempre.'],
+                                 ['granted', 'Dias dados pela oficina', 'novoDado', 'Juntar dia', 'Dias em que a oficina o dispensou. Não descontam.']] as const).map(([campo, titulo, novo, botao, dica]) => (
+                                <div key={campo} className="sal-campo">
+                                  <label className="fl" htmlFor={`sal-${campo}-${p.staffId}`}>{titulo}</label>
+                                  {ed[campo].length > 0 && (
+                                    <div className="chips sal-dias">
+                                      {ed[campo].map((x: string) => (
+                                        <button key={x} type="button" className="chip on" aria-label={`Tirar ${salDia(x)}`} onClick={() => setEd({ ...ed, [campo]: ed[campo].filter((y: string) => y !== x) })}>{salDia(x)} <i className="ti ti-x" aria-hidden="true"></i></button>
+                                      ))}
+                                    </div>
+                                  )}
+                                  <div className="sal-junta">
+                                    <input id={`sal-${campo}-${p.staffId}`} type="date" min={minDia} max={maxDia} value={ed[novo]} onChange={e => setEd({ ...ed, [novo]: e.target.value })} />
+                                    <button type="button" className="btn-validar" disabled={!ed[novo]} onClick={() => juntarDia(campo, ed[novo])}>{botao}</button>
+                                  </div>
+                                  <div className="lanc-nature">{dica}</div>
+                                </div>
+                              ))}
+                              <div className="sal-campo">
+                                <label className="fl" htmlFor={`sal-horas-${p.staffId}`}>Horas em falta no mês</label>
+                                <div className="dias-in"><input id={`sal-horas-${p.staffId}`} type="text" inputMode="decimal" value={ed.deficit} onChange={e => setEd({ ...ed, deficit: e.target.value })} placeholder="0" /><span>horas</span></div>
+                                <div className="lanc-nature">A soma dos atrasos e das saídas antes da hora. Só desconta se passar {salNum(d.tolerancia)}% das horas previstas ({salHoras(p.defice.limite)}); aí descontam todas.</div>
+                              </div>
+                            </>
+                          ) : <div className="lanc-nature sal-gerencia">Sem controlo de horas: não desconta faltas nem horas em falta. Muda-se em Pessoas.</div>}
+                          <div className="sal-campo">
+                            <div className="fl">Acertos deste mês</div>
+                            {ed.items.map((it: any, i: number) => (
+                              <div key={i} className="sal-acerto">
+                                <select aria-label="Tipo de acerto" value={it.kind} onChange={e => setEd({ ...ed, items: ed.items.map((x: any, k: number) => k === i ? { ...x, kind: e.target.value } : x) })}>
+                                  {SAL_ACERTOS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                                </select>
+                                <input aria-label="O que é" value={it.label} maxLength={80} placeholder="O que é" onChange={e => setEd({ ...ed, items: ed.items.map((x: any, k: number) => k === i ? { ...x, label: e.target.value } : x) })} />
+                                <MoneyInput value={it.amount} onChange={v => setEd((cur: any) => ({ ...cur, items: cur.items.map((x: any, k: number) => k === i ? { ...x, amount: v } : x) }))} />
+                                <button type="button" className="sal-tirar" aria-label="Tirar este acerto" onClick={() => setEd({ ...ed, items: ed.items.filter((_: any, k: number) => k !== i) })}><i className="ti ti-x" aria-hidden="true"></i></button>
+                              </div>
+                            ))}
+                            <button type="button" className="chip chip-mais sal-mais-acerto" onClick={() => setEd({ ...ed, items: [...ed.items, { kind: 'bonus', label: '', amount: '' }] })}><i className="ti ti-plus" aria-hidden="true"></i> Juntar acerto</button>
+                            <div className="lanc-nature">Bónus soma. Desconto (um dano, uma dívida) abate até um terço do que a pessoa ganhou no mês. Adiantamento é dinheiro que já lhe entregaste e lançaste em Salários nesse dia.</div>
+                          </div>
+                          <div className="sal-campo sal-mao">
+                            <div className="sal-mao-l">
+                              <span><strong>Escrever o valor à mão</strong><small>Em vez da conta, paga-se o que escreveres.</small></span>
+                              <Interruptor on={ed.comOver} label="Escrever o valor a pagar à mão" onChange={v => setEd({ ...ed, comOver: v, over: v ? (ed.over || String(p.liquido)) : ed.over })} />
+                            </div>
+                            {ed.comOver && <MoneyInput id={`sal-over-${p.staffId}`} value={ed.over} onChange={v => setEd((cur: any) => ({ ...cur, over: v }))} selectOnFocus />}
+                          </div>
+                          <div className="sal-campo">
+                            <label className="fl" htmlFor={`sal-nota-${p.staffId}`}>Nota <span className="opt-tag">opcional</span></label>
+                            <input id={`sal-nota-${p.staffId}`} value={ed.note} maxLength={300} onChange={e => setEd({ ...ed, note: e.target.value })} placeholder="Para te lembrares do porquê" />
+                          </div>
+                          <div className="wf-nav">
+                            <button className="btn-ghost" disabled={busy || !mudou(p)} onClick={() => setEd(paraForm(p.entradas))}>Desfazer</button>
+                            <button className="btn-primary sal-guardar" disabled={busy || !mudou(p)} onClick={() => guardar(p)}>{busy ? 'A guardar…' : 'Guardar e refazer a conta'}</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <section className="lanc-card sal-fecho">
+            <dl className="ct-conta pf-conta dc-conta">
+              <div><dt>Nos recibos</dt><dd>{fmtMT(d.totals.aPagar)}</dd></div>
+              {d.totals.aParte > 0 && <div><dt>Pagos à parte</dt><dd>{fmtMT(d.totals.aParte)}</dd></div>}
+              <div className="tot final pos"><dt>Total de {mesNome(mes).toLowerCase()}</dt><dd>{fmtMT(d.totals.total)}</dd></div>
+            </dl>
+            {rascunho && !fechar && (
+              <>
+                <button className="btn-primary sal-fechar-b" disabled={porGuardar || !(d.totals.total > 0)} onClick={() => { setFechar({ mode: 'paid', date: hoje, method: 'bank' }); limpar() }}>
+                  <i className="ti ti-lock" aria-hidden="true"></i> Fechar a folha
+                </button>
+                {porGuardar && <div className="lanc-nature">Guarda primeiro o que mudaste em {pessoaAberta.name}.</div>}
+              </>
+            )}
+            {rascunho && fechar && (
+              <div className="sal-fechar">
+                <div className="sec-title" id="sal-pago-t">Como ficam nas contas?</div>
+                <div className="seg seg-docs" role="group" aria-labelledby="sal-pago-t">
+                  {SAL_MODOS.map(([k, l]) => <button key={k} aria-pressed={fechar.mode === k} className={fechar.mode === k ? 'on' : ''} onClick={() => setFechar({ ...fechar, mode: k })}>{l}</button>)}
+                </div>
+                {fechar.mode === 'paid' && (
+                  <div className="lanc-row2" style={{ marginTop: 10 }}>
+                    <div><label className="fl" htmlFor="sal-pago-dia">Pagos a</label><input id="sal-pago-dia" type="date" max={hoje} value={fechar.date} onChange={e => setFechar({ ...fechar, date: e.target.value })} /></div>
+                    <div><label className="fl" htmlFor="sal-pago-meio">Por</label>
+                      <select id="sal-pago-meio" value={fechar.method} onChange={e => setFechar({ ...fechar, method: e.target.value })}>{LANC_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+                  </div>
+                )}
+                <div className="lanc-nature sal-modo-nota">{fechar.mode === 'paid'
+                  ? 'Ficam lançados nas contas com esse dia: contam no mês em que o dinheiro saiu. Cada pessoa no seu departamento; a comissão e os bónus à parte dos salários.'
+                  : fechar.mode === 'open' ? 'Ficam nos pendentes, «por pagar». Só entram nas contas quando marcares cada um como pago, com o dia em que o dinheiro saiu.'
+                  : 'A folha fica guardada como está e não se lança nada. É para quando já lançaste estes salários à mão.'} Depois de fechada, a folha só muda se a reabrires.</div>
+                {fechar.mode !== 'none' && d.manuais?.n > 0 && (
+                  <div className="sal-aviso sal-manuais"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>Desde {diaCurto(d.manuais.desde)} há {d.manuais.n === 1 ? '1 lançamento' : `${d.manuais.n} lançamentos`} de salários e bónus {d.manuais.n === 1 ? 'feito' : 'feitos'} à mão ({fmtMT(d.manuais.valor)}). Se {d.manuais.n === 1 ? 'for' : 'forem'} desta folha, escolhe «Já estão lançados»: senão ficam a dobrar.</span></div>
+                )}
+                <div className="wf-nav">
+                  <button className="btn-ghost" onClick={() => setFechar(null)}>Cancelar</button>
+                  <button className="btn-primary sal-confirmar" disabled={busy || (fechar.mode === 'paid' && !fechar.date)} onClick={fecharFolha}>{busy ? 'A fechar…' : fechar.mode === 'none' ? 'Fechar sem lançar' : 'Fechar e lançar nas contas'}</button>
+                </div>
+              </div>
+            )}
+            {d.status === 'closed' && <button className="lanc-link sal-reabrir" disabled={busy} onClick={reabrir}><i className="ti ti-lock-open" aria-hidden="true"></i> Reabrir a folha</button>}
+          </section>
+        </>
+      )}
+      <ConfirmBox ask={ask} onYes={() => { const a = ask; setAsk(null); a?.run?.() }} onNo={() => setAsk(null)} />
+    </>
+  )
+}
+
+// ── As pessoas e o que cada uma ganha ──
+function SalPessoas({ say }: { say: SalDizer }) {
+  const [d, setD] = useState<any>(null)
+  const [f, setF] = useState<any>(null)       // a pessoa que se está a escrever (id vazio = nova)
+  const [busy, setBusy] = useState(false)
+  const carregar = () => api('/api/v1/payroll/staff').then(setD).catch((e: any) => say('err', e?.message || 'Não foi possível carregar as pessoas.'))
+  useEffect(() => { carregar() }, [])
+  const vazia = { id: '', name: '', roleTitle: '', departmentId: '', baseSalary: '', attendanceApplies: true, commissionDepartmentId: '', commissionShare: '100', startedOn: '', endedOn: '', active: true, extras: [] as any[], datas: false }
+  const editar = (p: any) => { setF({ id: p.id, name: p.name, roleTitle: p.roleTitle || '', departmentId: p.departmentId || '', baseSalary: p.baseSalary ? String(p.baseSalary) : '',
+    attendanceApplies: p.attendanceApplies, commissionDepartmentId: p.commissionDepartmentId || '', commissionShare: salNum(p.commissionShare ?? 100), startedOn: p.startedOn || '', endedOn: p.endedOn || '',
+    active: p.active, extras: p.extras.map((x: any) => ({ name: x.name, amount: String(x.amount), onPayslip: x.onPayslip, categoryId: x.categoryId || '' })), datas: !!(p.startedOn || p.endedOn) }); window.scrollTo(0, 0) }
+  const guardar = async () => {
+    if (!f || busy) return
+    if (f.name.trim().length < 2) { say('err', 'Escreve o nome da pessoa.'); return }
+    const parte = salParaNumero(f.commissionShare)
+    if (f.commissionDepartmentId && !(parte > 0 && parte <= 100)) { say('err', 'A parte da comissão vai de 1 a 100%.'); return }
+    const extras = f.extras.filter((x: any) => String(x.name).trim() || String(x.amount).trim())
+    if (extras.some((x: any) => String(x.name).trim().length < 2 || !(parseFloat(x.amount) > 0))) { say('err', 'Cada pagamento fixo precisa de um nome e de um valor.'); return }
+    const corpo = { name: f.name.trim(), roleTitle: f.roleTitle.trim() || null, departmentId: f.departmentId || null, baseSalary: parseFloat(f.baseSalary) || 0,
+      attendanceApplies: !!f.attendanceApplies, commissionDepartmentId: f.commissionDepartmentId || null, commissionShare: f.commissionDepartmentId ? parte : null,
+      startedOn: f.startedOn || null, endedOn: f.endedOn || null, active: !!f.active,
+      extras: extras.map((x: any) => ({ name: String(x.name).trim(), amount: parseFloat(x.amount), onPayslip: !!x.onPayslip, categoryId: x.onPayslip ? null : (x.categoryId || null) })) }
+    setBusy(true)
+    try {
+      await api(f.id ? `/api/v1/payroll/staff/${f.id}` : '/api/v1/payroll/staff', { method: f.id ? 'PATCH' : 'POST', body: JSON.stringify(corpo) })
+      say('ok', f.id ? 'Guardado. As folhas por fechar já usam estes valores.' : `${corpo.name} entrou na folha.`); setF(null); carregar()
+    } catch (e: any) { say('err', e?.message || 'Não guardou.') }
+    finally { setBusy(false) }
+  }
+  const deps: any[] = d?.departments || [], cats: any[] = d?.categories || []
+  const comDep = deps.find((x: any) => x.id === f?.commissionDepartmentId)
+  const mudaExtra = (i: number, m: any) => setF((c: any) => ({ ...c, extras: c.extras.map((y: any, k: number) => k === i ? { ...y, ...m } : y) }))
+  if (!d) return <p className="empty">A carregar…</p>
+  if (f) return (
+    <div className="lanc-card sal-form">
+      <h2 className="sal-form-t">{f.id ? f.name : 'Nova pessoa'}</h2>
+      <div className="sal-campo">
+        <label className="fl" htmlFor="sal-nome">Nome</label>
+        <input id="sal-nome" value={f.name} maxLength={80} onChange={e => setF({ ...f, name: e.target.value })} />
+        <label className="fl" htmlFor="sal-funcao" style={{ marginTop: 10 }}>Função <span className="opt-tag">opcional</span></label>
+        <input id="sal-funcao" value={f.roleTitle} maxLength={80} onChange={e => setF({ ...f, roleTitle: e.target.value })} placeholder="Mecânico, supervisor, estagiária…" />
+      </div>
+      <div className="lanc-bloco">
+        <div className="sec-title" id="sal-dep-t">De que departamento é</div>
+        <div className="chips" role="group" aria-labelledby="sal-dep-t">
+          {deps.map((x: any) => <button key={x.id} className={`chip ${f.departmentId === x.id ? 'on' : ''}`} aria-pressed={f.departmentId === x.id} onClick={() => setF({ ...f, departmentId: x.id })}>{x.name}</button>)}
+          <button className={`chip ${!f.departmentId ? 'on' : ''}`} aria-pressed={!f.departmentId} onClick={() => setF({ ...f, departmentId: '' })}>Toda a oficina</button>
+        </div>
+        <div className="lanc-nature">É onde o salário pesa nas Contas do mês. Em «Toda a oficina», reparte-se pelos departamentos. Os salários nunca entram na conta da comissão.</div>
+      </div>
+      <div className="lanc-bloco">
+        <label className="sec-title" htmlFor="sal-base">Salário de cada mês</label>
+        <MoneyInput id="sal-base" value={f.baseSalary} onChange={v => setF((c: any) => ({ ...c, baseSalary: v }))} />
+        <div className="sal-mao-l" style={{ marginTop: 12 }}>
+          <span><strong>Conta faltas e horas em falta</strong><small>Desliga para quem está em regime de gerência, sem controlo de horas.</small></span>
+          <Interruptor on={f.attendanceApplies} label="Conta faltas e horas em falta" onChange={v => setF({ ...f, attendanceApplies: v })} />
+        </div>
+      </div>
+      <div className="lanc-bloco">
+        <label className="sec-title" htmlFor="sal-com">Comissão</label>
+        <select id="sal-com" value={f.commissionDepartmentId} onChange={e => setF({ ...f, commissionDepartmentId: e.target.value })}>
+          <option value="">Não recebe comissão</option>
+          {deps.map((x: any) => <option key={x.id} value={x.id}>{x.name}{x.commissionPercent ? ` (${salNum(x.commissionPercent)}% antes dos salários)` : ' (sem percentagem definida)'}</option>)}
+        </select>
+        {f.commissionDepartmentId && (
+          <>
+            <label className="fl" htmlFor="sal-parte" style={{ marginTop: 10 }}>Que parte dessa comissão recebe</label>
+            <div className="dias-in"><input id="sal-parte" type="text" inputMode="decimal" value={f.commissionShare} onChange={e => setF({ ...f, commissionShare: e.target.value })} /><span>%</span></div>
+            <div className="lanc-nature">{comDep?.commissionPercent
+              ? `A comissão de ${comDep.name} é ${salNum(comDep.commissionPercent)}% da linha «antes dos salários» das Contas do mês. Com 100%, fica toda para esta pessoa; se a repartires por várias, escreve a parte de cada uma.`
+              : `${comDep?.name || 'Este departamento'} ainda não tem percentagem de comissão: escreve-a em Definições → Departamentos.`}</div>
+          </>
+        )}
+      </div>
+      <div className="lanc-bloco">
+        <div className="sec-title">Recebe mais alguma coisa todos os meses?</div>
+        {f.extras.map((x: any, i: number) => {
+          const cat = cats.find((c: any) => c.id === x.categoryId)
+          return (
+            <div key={i} className="sal-extra">
+              <div className="sal-extra-l">
+                <input aria-label="O que é" value={x.name} maxLength={60} placeholder="Aluguer da viatura, subsídio…" onChange={e => mudaExtra(i, { name: e.target.value })} />
+                <button type="button" className="sal-tirar" aria-label="Tirar este pagamento" onClick={() => setF({ ...f, extras: f.extras.filter((_: any, k: number) => k !== i) })}><i className="ti ti-x" aria-hidden="true"></i></button>
+              </div>
+              <MoneyInput value={x.amount} onChange={v => mudaExtra(i, { amount: v })} />
+              <div className="seg seg-sm" role="group" aria-label="Onde se paga">
+                <button aria-pressed={!x.onPayslip} className={!x.onPayslip ? 'on' : ''} onClick={() => mudaExtra(i, { onPayslip: false })}>À parte</button>
+                <button aria-pressed={!!x.onPayslip} className={x.onPayslip ? 'on' : ''} onClick={() => mudaExtra(i, { onPayslip: true })}>No recibo</button>
+              </div>
+              {!x.onPayslip && (
+                <select aria-label="Categoria nas contas" value={x.categoryId} onChange={e => mudaExtra(i, { categoryId: e.target.value })}>
+                  <option value="">Nas contas: Salários</option>
+                  {cats.map((c: any) => <option key={c.id} value={c.id}>Nas contas: {c.name}</option>)}
+                </select>
+              )}
+              {!x.onPayslip && cat && !cat.staffCost && <div className="lanc-nature">«{cat.name}» não é de salários: este valor entra nos custos do departamento e baixa a comissão do mês em que for pago.</div>}
+            </div>
+          )
+        })}
+        <button type="button" className="chip chip-mais sal-mais-extra" onClick={() => setF({ ...f, extras: [...f.extras, { name: '', amount: '', onPayslip: false, categoryId: '' }] })}><i className="ti ti-plus" aria-hidden="true"></i> Juntar pagamento fixo</button>
+        <div className="lanc-nature">«À parte» é o que se paga com documento próprio, fora do recibo (o aluguer de uma viatura). «No recibo» soma ao salário.</div>
+      </div>
+      <button className="lanc-mais" aria-expanded={f.datas} onClick={() => setF({ ...f, datas: !f.datas })}>
+        <i className={`ti ${f.datas ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i> Entrou ou saiu a meio de um mês?
+      </button>
+      {f.datas && (
+        <div className="lanc-detalhes">
+          <div className="lanc-row2">
+            <div><label className="fl" htmlFor="sal-de">Entrou a</label><input id="sal-de" type="date" value={f.startedOn} onChange={e => setF({ ...f, startedOn: e.target.value })} /></div>
+            <div><label className="fl" htmlFor="sal-ate">Saiu a</label><input id="sal-ate" type="date" value={f.endedOn} onChange={e => setF({ ...f, endedOn: e.target.value })} /></div>
+          </div>
+          <div className="lanc-nature">No mês em que entra ou sai, o salário é na proporção das horas desse período. Depois da data de saída deixa de aparecer na folha.</div>
+        </div>
+      )}
+      {f.id && (
+        <div className="sal-mao-l sal-activa" style={{ marginTop: 14 }}>
+          <span><strong>Está nas folhas</strong><small>Desliga para a tirar das folhas novas. As que já estão fechadas não mudam.</small></span>
+          <Interruptor on={f.active} label="Está nas folhas" onChange={v => setF({ ...f, active: v })} />
+        </div>
+      )}
+      <div className="wf-nav" style={{ marginTop: 16 }}>
+        <button className="btn-ghost" onClick={() => setF(null)}>Cancelar</button>
+        <button className="btn-primary sal-guardar-p" disabled={busy} onClick={guardar}>{busy ? 'A guardar…' : f.id ? 'Guardar' : 'Juntar à folha'}</button>
+      </div>
+    </div>
+  )
+  const activas = d.staff.filter((p: any) => p.active), fora = d.staff.filter((p: any) => !p.active)
+  const linha = (p: any) => (
+    <div key={p.id} className={`pessoa sal-pessoa ${p.active ? '' : 'inactiva'}`}>
+      <button className="pessoa-main" onClick={() => editar(p)}>
+        <span className="pessoa-av" aria-hidden="true">{(p.name || '?').trim()[0]?.toUpperCase()}</span>
+        <span className="pessoa-txt"><strong>{p.name}</strong><span>{[p.roleTitle, p.department || 'Toda a oficina', p.attendanceApplies ? null : 'sem controlo de horas',
+          p.commissionDepartmentId ? 'com comissão' : null, p.extras.length ? (p.extras.length === 1 ? p.extras[0].name : `${p.extras.length} pagamentos fixos`) : null].filter(Boolean).join(' · ')}</span></span>
+        <span className="sal-p-val"><small>{p.active ? 'Salário' : 'Fora da folha'}</small><strong>{fmtMT(p.baseSalary)}</strong></span>
+      </button>
+    </div>
+  )
+  return (
+    <>
+      {d.staff.length === 0 ? (
+        <section className="lanc-card sal-vazio">
+          <h2>As pessoas a quem a oficina paga</h2>
+          <p>Escreve o nome, o salário e, se for o caso, a comissão e o que recebe à parte. Só o dono vê esta lista.</p>
+          <button className="btn-primary sal-nova" onClick={() => setF(vazia)}><i className="ti ti-user-plus" aria-hidden="true"></i> Juntar a primeira pessoa</button>
+        </section>
+      ) : (
+        <>
+          <div className="pessoa-lista">{activas.map(linha)}</div>
+          <button className="chip chip-mais sal-nova" style={{ marginTop: 12 }} onClick={() => setF(vazia)}><i className="ti ti-plus" aria-hidden="true"></i> Juntar pessoa</button>
+          {fora.length > 0 && (<><h2 className="sec-title" style={{ marginTop: 22 }}>Fora da folha</h2><div className="pessoa-lista">{fora.map(linha)}</div></>)}
+        </>
+      )}
+    </>
+  )
+}
+
+// ── O horário, a tolerância e os dias fechados ──
+function SalRegras({ say }: { say: SalDizer }) {
+  const [d, setD] = useState<any>(null)
+  const [w, setW] = useState<any>(null)            // o horário que se está a escrever
+  const [tol, setTol] = useState('10')
+  const [novo, setNovo] = useState({ day: '', name: '' })
+  const [busy, setBusy] = useState(false)
+  const ano = new Date().getFullYear()
+  const paraForm = (r: any) => Object.fromEntries(SAL_ORDEM.map(k => [k, r.week[k] ? { on: true, in: r.week[k].in, out: r.week[k].out, hours: salNum(r.week[k].hours) } : { on: false, in: '08:00', out: '17:00', hours: '8' }]))
+  const carregar = async (comHorario = true) => {
+    try { const r = await api('/api/v1/payroll/rules'); setD(r); if (comHorario) { setW(paraForm(r.rules)); setTol(salNum(r.rules.deficitTolerance)) } }
+    catch (e: any) { say('err', e?.message || 'Não foi possível carregar as regras.') }
+  }
+  useEffect(() => { carregar() }, [])
+  const guardar = async () => {
+    if (busy) return
+    const week: any = {}
+    for (const k of ['0', '1', '2', '3', '4', '5', '6']) {
+      const x = w[k]
+      if (!x.on) { week[k] = null; continue }
+      const h = salParaNumero(x.hours)
+      if (!(h > 0 && h <= 24)) { say('err', `Escreve as horas de trabalho de ${SAL_DIAS[Number(k)].toLowerCase()}.`); return }
+      week[k] = { in: x.in, out: x.out, hours: h }
+    }
+    const t = salParaNumero(tol)
+    if (!(t >= 0 && t <= 100)) { say('err', 'A tolerância vai de 0 a 100%.'); return }
+    setBusy(true)
+    try { await api('/api/v1/payroll/rules', { method: 'PUT', body: JSON.stringify({ week, deficitTolerance: t }) }); say('ok', 'Regras guardadas. As folhas por fechar já as usam.'); await carregar() }
+    catch (e: any) { say('err', e?.message || 'Não guardou.') }
+    finally { setBusy(false) }
+  }
+  // os dias fechados guardam-se logo; o horário que se está a escrever fica como está
+  const juntarDia = async () => {
+    if (!novo.day || busy) return
+    setBusy(true)
+    try { await api('/api/v1/payroll/closed-days', { method: 'POST', body: JSON.stringify({ day: novo.day, name: novo.name.trim() || null }) }); setNovo({ day: '', name: '' }); await carregar(false) }
+    catch (e: any) { say('err', e?.message || 'Não juntou.') }
+    finally { setBusy(false) }
+  }
+  const feriados = async (y: number) => {
+    if (busy) return
+    setBusy(true)
+    try { const r = await api('/api/v1/payroll/closed-days', { method: 'POST', body: JSON.stringify({ year: y }) }); say('ok', r.added ? `${r.added === 1 ? '1 dia juntado' : `${r.added} dias juntados`}: os feriados nacionais de ${y}.` : `Os feriados nacionais de ${y} já lá estavam.`); await carregar(false) }
+    catch (e: any) { say('err', e?.message || 'Não juntou.') }
+    finally { setBusy(false) }
+  }
+  const tirar = async (id: string) => {
+    try { await api(`/api/v1/payroll/closed-days/${id}`, { method: 'DELETE' }); await carregar(false) }
+    catch (e: any) { say('err', e?.message || 'Não tirou.') }
+  }
+  if (!d || !w) return <p className="empty">A carregar…</p>
+  const porAno = (y: number) => d.closedDays.filter((x: any) => x.day.startsWith(String(y)))
+  const semana = SAL_ORDEM.reduce((a, k) => a + (w[k].on ? (salParaNumero(w[k].hours) || 0) : 0), 0)
+  return (
+    <>
+      <section className="lanc-card sal-regras">
+        <h2 className="sec-title">Horário da oficina</h2>
+        <p className="hint" style={{ margin: '0 0 10px' }}>As horas de trabalho de cada dia. É com elas que se faz o valor da hora e se descontam as faltas.</p>
+        <div className="sal-semana">
+          {SAL_ORDEM.map(k => {
+            const x = w[k], nome = SAL_DIAS[Number(k)]
+            return (
+              <div key={k} className={`sal-dia ${x.on ? '' : 'off'}`}>
+                <div className="sal-dia-n"><Interruptor on={x.on} label={`${nome}: a oficina trabalha`} onChange={v => setW({ ...w, [k]: { ...x, on: v } })} /><strong>{nome}</strong>{!x.on && <span>fechada</span>}</div>
+                {x.on && (
+                  <div className="sal-dia-h">
+                    <label><span>Entrada</span><input type="time" value={x.in} onChange={e => setW({ ...w, [k]: { ...x, in: e.target.value } })} /></label>
+                    <label><span>Saída</span><input type="time" value={x.out} onChange={e => setW({ ...w, [k]: { ...x, out: e.target.value } })} /></label>
+                    <label><span>Horas</span><input type="text" inputMode="decimal" aria-label={`Horas de trabalho de ${nome.toLowerCase()}`} value={x.hours} onChange={e => setW({ ...w, [k]: { ...x, hours: e.target.value } })} /></label>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <div className="lanc-nature">{salHoras(semana)} por semana. As horas de trabalho podem ser menos do que o tempo entre a entrada e a saída (a hora de almoço não conta).</div>
+        <div className="sal-campo" style={{ marginTop: 14 }}>
+          <label className="fl" htmlFor="sal-tol">Tolerância das horas em falta</label>
+          <div className="dias-in"><input id="sal-tol" type="text" inputMode="decimal" value={tol} onChange={e => setTol(e.target.value)} /><span>%</span></div>
+          <div className="lanc-nature">Os atrasos e as saídas antes da hora só descontam se, somados no mês, passarem esta parte das horas previstas. Passando, descontam todos. As faltas de dia inteiro descontam sempre.</div>
+        </div>
+        <button className="btn-primary sal-guardar-r" style={{ marginTop: 14 }} disabled={busy} onClick={guardar}>Guardar o horário</button>
+      </section>
+
+      <section className="lanc-card sal-regras" style={{ marginTop: 16 }}>
+        <h2 className="sec-title">Dias em que a oficina fecha</h2>
+        <p className="hint" style={{ margin: '0 0 10px' }}>Feriados e pontes. Saem das horas previstas do mês: ninguém tem falta nesses dias.</p>
+        {[ano, ano + 1].map(y => (
+          <div key={y} className="sal-ano">
+            <div className="sal-ano-t"><strong>{y}</strong><button type="button" className="lanc-ctx-b" disabled={busy} onClick={() => feriados(y)}>Juntar os feriados nacionais</button></div>
+            {porAno(y).length === 0 ? <div className="lanc-nature">Nenhum dia fechado em {y}.</div> : (
+              <div className="sal-fechados">
+                {porAno(y).map((x: any) => (
+                  <div key={x.id} className="sal-fechado"><span><strong>{salDia(x.day)}</strong>{x.name ? ` · ${x.name}` : ''}</span>
+                    <button type="button" className="sal-tirar" aria-label={`Tirar ${salDia(x.day)}`} onClick={() => tirar(x.id)}><i className="ti ti-x" aria-hidden="true"></i></button></div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="sal-campo" style={{ marginTop: 12 }}>
+          <label className="fl" htmlFor="sal-fd">Juntar outro dia</label>
+          <div className="sal-junta sal-junta-f">
+            <input id="sal-fd" type="date" value={novo.day} onChange={e => setNovo({ ...novo, day: e.target.value })} />
+            <input aria-label="Porquê" value={novo.name} maxLength={80} placeholder="Ponte, dia da cidade…" onChange={e => setNovo({ ...novo, name: e.target.value })} />
+            <button type="button" className="btn-validar" disabled={!novo.day || busy} onClick={juntarDia}>Juntar</button>
+          </div>
+        </div>
+      </section>
+    </>
+  )
+}
+
 // ── CONTAS DO MÊS — só o dono (v113, v114) ───────────────────
 // O fecho do mês num ecrã: o dinheiro que entrou e o resultado (só com o que
 // foi pago ou recebido no mês), a conta do IVA (só dos lançamentos com o
@@ -6384,6 +7633,8 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual }: { on
 // com a factura ou o extracto, por onde passou o dinheiro, e o que está
 // pendente a receber e a pagar — que não entra nas contas e passa de mês até
 // ser saldado.
+// «A, B e C»
+const listaE = (nomes: string[]) => nomes.length <= 1 ? (nomes[0] || '') : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1]
 const fmtSinal = (v: number) => (v < 0 ? '−' : v > 0 ? '+' : '') + fmtMT(Math.abs(v))
 // O dia de hoje no relógio de quem usa (não em UTC): AAAA-MM-DD.
 function dataLocal(d: Date = new Date()): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
@@ -6619,7 +7870,7 @@ function FixosMes({ d, mes, hoje, onChanged, say, onLancarAnual }: { d: any; mes
   )
 }
 
-function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista }: { onLancar: () => void; onLancarAnual?: () => void; onEdit: (e: any) => void; onOpenOS: (id: string) => void
+function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista, onExtractos }: { onLancar: () => void; onLancarAnual?: () => void; onEdit: (e: any) => void; onOpenOS: (id: string) => void; onExtractos?: () => void
   vista0?: { mes?: string; aba?: string; vista?: string }; onVista?: (v: { mes: string; aba: string; vista: string }) => void }) {
   // O dia de hoje no relógio de quem vê (não em UTC): o mês muda à meia-noite da oficina.
   const agora = new Date()
@@ -6708,6 +7959,8 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista 
   const semSinal = (v: number) => (v < 0 ? '−' : '') + fmtMT(Math.abs(v))
   const semMT = (v: number) => v ? (v < 0 ? '−' : '') + (moneyFromValue(Math.abs(v)) || '0,00') : '—'
   const pct = (t: any) => String(Number(t)).replace('.', ',') + '%'
+  // A conta completa por departamento: quando as despesas de toda a oficina se repartem, ou quando há salários e bónus no mês.
+  const contaCompleta = !!d?.overheads?.split || deptos.some((x: any) => Math.abs(x.pessoal?.total || 0) > 0.004) || Math.abs(geral.pessoal || 0) > 0.004
   const base: any[] = d ? (vista === 'confirmar' ? d.entries.filter((r: any) => !r.validated) : d.entries) : []
   const meiosNaLista = LANC_METHODS.filter(([k]) => base.some((r: any) => r.payment_method === k))
   const semFactura = base.filter((r: any) => !r.has_receipt).length
@@ -6914,7 +8167,63 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista 
           )}
 
           {/* ── Por departamento ── */}
-          {aba === 'resumo' && deptos.length > 1 && (
+          {/* A conta completa de cada departamento (v117): quando a oficina reparte as despesas de toda a oficina, ou há salários e bónus no mês. */}
+          {aba === 'resumo' && deptos.length > 1 && contaCompleta && (
+            <section className="ct-sec-dept ct-sec-conta">
+              <h2 className="sec-title">Por departamento</h2>
+              <div className="dc-grelha">
+                {deptos.map((x: any) => {
+                  const pes = x.pessoal || { proprio: 0, parte: 0, total: 0 }
+                  const temPessoal = Math.abs(pes.total) > 0.004
+                  const antes = x.antes ?? x.lucro
+                  const resultado = x.resultado ?? x.lucro
+                  return (
+                    <div key={x.id} className="ct-res dc" role="group" aria-label={`Conta de ${x.name}`}>
+                      <h3 className="dc-nome">{x.name}{x.desligado && <span className="pill">desligado</span>}</h3>
+                      <dl className="ct-conta pf-conta dc-conta">
+                        <div><dt>Recebido</dt><dd>{semSinal(x.receita)}</dd></div>
+                        {x.custos !== 0 && <div><dt>Custos do departamento</dt><dd>{semSinal(-x.custos)}</dd></div>}
+                        {!!x.gerais && <div className="dc-gerais"><dt>Parte das despesas de toda a oficina{x.quota != null && <small>{pct(x.quota)} do total</small>}</dt><dd>{semSinal(-x.gerais)}</dd></div>}
+                        {(x.recebe || []).map((r: any) => (
+                          <div key={r.from} className="dc-recebe"><dt>Recebe {pct(r.percent)} {r.base === 'revenue' ? 'da receita' : 'do lucro'} de {r.fromName}</dt><dd>+{fmtMT(r.valor)}</dd></div>
+                        ))}
+                        {x.passa?.valor > 0 && <div className="dc-passa"><dt>Passa {pct(x.passa.percent)} {x.passa.base === 'revenue' ? 'da receita' : 'do lucro'} a {x.passa.toName}</dt><dd>−{fmtMT(x.passa.valor)}</dd></div>}
+                        {(temPessoal || x.comissao) && <div className="tot dc-antes"><dt>Antes dos salários</dt><dd>{semSinal(antes)}</dd></div>}
+                        {temPessoal && (
+                          <div className="dc-pessoal"><dt>Salários e bónus{pes.parte !== 0 && pes.proprio !== 0 && <small>{fmtMT(pes.proprio)} do departamento e {fmtMT(pes.parte)} da parte de toda a oficina</small>}{pes.parte !== 0 && pes.proprio === 0 && <small>parte dos de toda a oficina</small>}</dt><dd>{semSinal(-pes.total)}</dd></div>
+                        )}
+                        <div className={`tot final ${resultado < 0 ? 'neg' : 'pos'}`}><dt>{resultado < 0 ? 'Prejuízo' : 'Resultado'}</dt><dd>{semSinal(resultado)}</dd></div>
+                      </dl>
+                      {x.comissao && (
+                        <div className="ct-comissao">
+                          <span>Comissão de {pct(x.comissao.percent)} · {x.name}
+                            <small>{antes > 0 ? `sobre ${fmtMT(antes)}, antes dos salários` : 'sem lucro antes dos salários neste mês'}</small></span>
+                          <strong>{fmtMT(x.comissao.valor)}</strong>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              {!d.overheads?.split && (geral.receita !== 0 || geral.custos !== 0) && (
+                <div className="ct-res dc dc-geral">
+                  <h3 className="dc-nome">Toda a oficina<small>despesas gerais, sem repartir</small></h3>
+                  <dl className="ct-conta pf-conta dc-conta">
+                    {geral.receita !== 0 && <div><dt>Recebido</dt><dd>{semSinal(geral.receita)}</dd></div>}
+                    <div><dt>Despesas</dt><dd>{semSinal(-geral.custos)}</dd></div>
+                  </dl>
+                </div>
+              )}
+              <div className="dc-total"><span>Lucro líquido<small>a soma dos departamentos</small></span><strong>{semSinal(R.lucroLiquido)}</strong></div>
+              <p className="hint" style={{ marginTop: 8 }}>
+                {d.overheads?.split
+                  ? <>As despesas de toda a oficina ({fmtMT(geral.custos - (geral.pessoal || 0) - geral.receita)}{geral.pessoal ? `, mais ${fmtMT(geral.pessoal)} de salários e bónus` : ''}) estão repartidas {d.overheads.mode === 'custom' ? `assim: ${d.overheads.shares.map((q: any) => `${q.name} ${pct(q.percent)}`).join(', ')}` : d.overheads.shares.length > 1 ? `por igual entre ${listaE(d.overheads.shares.map((q: any) => q.name))}` : `por ${d.overheads.shares[0]?.name || 'um departamento'}`}. </>
+                  : 'As despesas de toda a oficina ficam à parte, sem repartir. '}
+                «Antes dos salários» tem todos os custos menos os salários e os bónus: é sobre essa linha que se calculam a comissão e o que um departamento passa a outro. Contas pelo dinheiro que entrou e saiu no mês{temIva ? ', sem IVA' : ''}. Muda-se em Definições, em Departamentos.
+              </p>
+            </section>
+          )}
+          {aba === 'resumo' && deptos.length > 1 && !contaCompleta && (
             <section className="ct-sec-dept">
               <h2 className="sec-title">Por departamento</h2>
               <div className="ct-meios ct-dept" role="table" aria-label="Receita, custos e lucro por departamento">
@@ -6969,7 +8278,7 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista 
                 <button className={vista === 'todos' ? 'on' : ''} aria-pressed={vista === 'todos'} onClick={() => { setVista('todos'); setMeio('') }}>Todos</button>
               </div>
             </div>
-            <p className="hint" style={{ margin: '0 0 10px' }}>Confirma cada lançamento quando o conferires com a factura ou com o extracto. Toca num lançamento para o corrigir ou juntar a factura.</p>
+            <p className="hint" style={{ margin: '0 0 10px' }}>Confirma cada lançamento quando o conferires com a factura ou com o extracto. Toca num lançamento para o corrigir ou juntar a factura.{onExtractos && <> <button type="button" className="ct-ir-extractos" onClick={onExtractos}>Conferir com o extracto</button></>}</p>
             {base.length > 0 && (meiosNaLista.length > 1 || semFactura > 0) && (
               <div className="chips ct-filtros" role="group" aria-label="Filtrar">
                 <button className={`chip ${meio === '' ? 'on' : ''}`} aria-pressed={meio === ''} onClick={() => setMeio('')}>Todos · {base.length}</button>
@@ -7002,7 +8311,7 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista 
                     <div key={r.id} className={`lanc-recent-row com-acoes ${r.counts_in_result === false ? 'neutral' : ''} ${sel ? 'a-escolher' : ''} ${sel?.has(r.id) ? 'escolhido' : ''}`}>
                       <button className="lanc-recent-main" role={sel ? 'checkbox' : undefined} aria-checked={sel ? sel.has(r.id) : undefined} onClick={() => sel ? tocarSel(r.id) : onEdit(r)}>
                         {sel && <span className={`ct-visto ${sel.has(r.id) ? 'on' : ''}`} aria-hidden="true">{sel.has(r.id) && <i className="ti ti-check"></i>}</span>}
-                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}</span>
+                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}{r.source === 'payroll' && <span className="g-tag g-folha">da folha</span>}{r.statement_line_id && <span className="g-tag g-extracto">no extracto</span>}</span>
                         <span className="sub">{[r.description, r.counterparty, diaCurto(r.acct_date), r.payment_method ? LANC_METHOD_LABEL[r.payment_method] : null,
                           r.has_receipt ? 'com factura' : 'sem factura', r.vat > 0 ? `inclui ${fmtMT(r.vat)} de IVA` : null,
                           r.pending_review ? `lançado por ${r.created_by_name || 'equipa'}, ainda fora das contas` : null].filter(Boolean).join(' · ')}</span>
@@ -8059,10 +9368,20 @@ function Definicoes() {
   const [ask, setAsk] = useState<any>(null)
   // Departamentos: o que cada um passa a outro e a comissão sobre o lucro (para as Contas do mês).
   const [deps, setDeps] = useState<any[]>([])
+  const [depsOff, setDepsOff] = useState<any[]>([])     // departamentos desligados (para os voltar a ligar)
+  const [repartir, setRepartir] = useState(true)        // as despesas de toda a oficina repartem-se pelos departamentos
+  const [modoGerais, setModoGerais] = useState<'equal' | 'custom'>('equal')   // por igual, ou com as percentagens escritas
+  const [novoDep, setNovoDep] = useState<{ name: string; tracksVehicles: boolean } | null>(null)
+  const [maisPessoal, setMaisPessoal] = useState(false) // mostrar todas as categorias de gasto para marcar como pessoal
   const [donoConf, setDonoConf] = useState(true)        // os lançamentos do dono ficam logo confirmados
   const falha = (e: any, t: string) => setMsg({ kind: 'err', text: e?.message || t })
   const loadCats = () => { if (podeCats) api('/api/v1/settings/categories').then(r => setCats(r.categories || [])).catch(() => {}) }
-  const loadDeps = () => { if (podeCats) api('/api/v1/settings/departments').then(r => { setDonoConf(r.ownerEntriesConfirmed !== false); setDeps((r.departments || []).map((d: any) => ({ ...d, shareOutBase: d.shareOutBase === 'revenue' ? 'revenue' : 'profit', pctTxt: d.shareOutPercent == null ? '' : String(d.shareOutPercent).replace('.', ','), comTxt: d.commissionPercent == null ? '' : String(d.commissionPercent).replace('.', ',') }))) }).catch(() => {}) }
+  const loadDeps = () => { if (podeCats) api('/api/v1/settings/departments').then(r => {
+    setDonoConf(r.ownerEntriesConfirmed !== false); setRepartir(r.splitOverheads !== false); setModoGerais(r.overheadMode === 'custom' ? 'custom' : 'equal'); setDepsOff(r.inactive || [])
+    const txt = (v: any) => v == null ? '' : String(v).replace('.', ',')
+    setDeps((r.departments || []).map((d: any) => ({ ...d, shareOutBase: d.shareOutBase === 'revenue' ? 'revenue' : 'profit', pctTxt: txt(d.shareOutPercent), comTxt: txt(d.commissionPercent),
+      parteTxt: r.overheadMode === 'custom' ? txt(d.overheadShare) : '' })))
+  }).catch(() => {}) }
   const numPct = (t: string): number | null | undefined => { const x = String(t || '').trim().replace(',', '.'); if (!x) return null; const n = Number(x); return isNaN(n) || n < 0 || n > 100 ? undefined : n }
   const guardarDeps = async () => {
     const corpo: any[] = []
@@ -8072,9 +9391,47 @@ function Definicoes() {
       if (p1 && !d.shareOutTo) { setMsg({ kind: 'err', text: `Escolhe o departamento que recebe a parte de ${d.name}.` }); return }
       corpo.push({ id: d.id, shareOutPercent: p1 || null, shareOutTo: p1 ? d.shareOutTo : null, shareOutBase: d.shareOutBase === 'revenue' ? 'revenue' : 'profit', commissionPercent: c1 || null })
     }
+    // A divisão das despesas de toda a oficina: por igual (vai vazia em todos) ou as percentagens escritas, que têm de somar 100.
+    if (repartir && deps.length > 1) {
+      if (modoGerais === 'custom') {
+        const partes = deps.map((d: any) => numPct(d.parteTxt))
+        if (partes.some(x => x === undefined || x === null)) { setMsg({ kind: 'err', text: 'Escreve a parte de cada departamento nas despesas de toda a oficina (pode ser 0), ou escolhe «Por igual».' }); return }
+        const soma = Math.round((partes as number[]).reduce((a, x) => a + x, 0) * 100) / 100
+        if (Math.abs(soma - 100) > 0.01) { setMsg({ kind: 'err', text: `As partes das despesas de toda a oficina têm de somar 100% (estão a somar ${String(soma).replace('.', ',')}%).` }); return }
+        corpo.forEach((c, i) => { c.overheadShare = partes[i] })
+      } else corpo.forEach(c => { c.overheadShare = null })
+    }
     setBusy(true); setMsg(null)
     try { await api('/api/v1/settings/departments', { method: 'PUT', body: JSON.stringify({ departments: corpo }) }); setMsg({ kind: 'ok', text: 'Departamentos guardados. Já contam nas Contas do mês.' }); loadDeps() }
     catch (e: any) { falha(e, 'Não foi possível guardar os departamentos.') }
+    finally { setBusy(false) }
+  }
+  // Repartir (ou não) as despesas de toda a oficina pelos departamentos. Guarda-se ao tocar no interruptor.
+  const mudarRepartir = async (v: boolean) => {
+    setRepartir(v)
+    try {
+      await api('/api/v1/settings/ledger-options', { method: 'PUT', body: JSON.stringify({ splitOverheads: v }) })
+      setMsg({ kind: 'ok', text: v ? 'As despesas de toda a oficina passam a repartir-se pelos departamentos.' : 'As despesas de toda a oficina passam a ficar numa linha à parte, sem repartir.' })
+    } catch (e: any) { setRepartir(!v); falha(e, 'Não foi possível guardar.') }
+  }
+  // Ligar ou desligar um departamento. A divisão das despesas volta a ser por igual (as percentagens eram para os que estavam).
+  const ligarDep = async (dep: any, active: boolean) => {
+    setAsk(null); setBusy(true); setMsg(null)
+    try {
+      await api(`/api/v1/settings/departments/${dep.id}`, { method: 'PATCH', body: JSON.stringify({ active }) })
+      setMsg({ kind: 'ok', text: active ? `${dep.name} está ligado. As despesas de toda a oficina voltam a dividir-se por igual: acerta em baixo, se quiseres outra divisão.`
+        : `${dep.name} está desligado. Sai da divisão das despesas de toda a oficina; o que lá foi lançado não se perde.` })
+      loadDeps()
+    } catch (e: any) { falha(e, 'Não foi possível guardar o departamento.') }
+    finally { setBusy(false) }
+  }
+  const criarDep = async () => {
+    if (!novoDep || novoDep.name.trim().length < 2) return
+    setBusy(true); setMsg(null)
+    try {
+      await api('/api/v1/settings/departments', { method: 'POST', body: JSON.stringify({ name: novoDep.name.trim(), tracksVehicles: novoDep.tracksVehicles }) })
+      setMsg({ kind: 'ok', text: `${novoDep.name.trim()} criado. Já aparece para lançar e entra na divisão das despesas de toda a oficina, por igual.` }); setNovoDep(null); loadDeps()
+    } catch (e: any) { falha(e, 'Não foi possível criar o departamento.') }
     finally { setBusy(false) }
   }
   // Os lançamentos do dono ficam logo confirmados? Guarda-se ao tocar no interruptor.
@@ -8155,7 +9512,8 @@ function Definicoes() {
     finally { setBusy(false) }
   }
   const mudarCat = async (c: any, body: any) => {
-    setCats(cs => cs.map(x => x.id === c.id ? { ...x, ...(body.teamVisible !== undefined ? { team_visible: body.teamVisible } : {}), ...(body.active !== undefined ? { active: body.active } : {}) } : x))
+    setCats(cs => cs.map(x => x.id === c.id ? { ...x, ...(body.teamVisible !== undefined ? { team_visible: body.teamVisible } : {}), ...(body.active !== undefined ? { active: body.active } : {}),
+      ...(body.staffCost !== undefined ? { staff_cost: body.staffCost } : {}) } : x))
     try { await api(`/api/v1/settings/categories/${c.id}`, { method: 'PATCH', body: JSON.stringify(body) }) }
     catch (e: any) { falha(e, 'Não foi possível guardar a categoria.'); loadCats() }
   }
@@ -8327,13 +9685,52 @@ function Definicoes() {
           {podeCats && deps.length > 0 && (
             <div className="lanc-card deps-card" style={{ marginTop: 16 }}>
               <h2 className="sec-title">Departamentos</h2>
-              <p className="hint" style={{ margin: '0 0 4px' }}>Regras para ler as Contas do mês por departamento. Não mexem nos lançamentos e só tu as vês.</p>
+              <p className="hint" style={{ margin: '0 0 4px' }}>Quais estão a funcionar e as regras para ler as Contas do mês por departamento. Não mexem nos lançamentos e só tu as vês.</p>
+
+              <div className="regra dep-repartir">
+                <div><strong>Repartir as despesas de toda a oficina</strong><span>O que lanças em «Toda a oficina» (renda, luz, contabilidade) é de todos: cada departamento ligado fica com a sua parte. Desligado, essas despesas ficam numa linha à parte.</span></div>
+                <Sw on={repartir} onChange={mudarRepartir} label="Repartir as despesas de toda a oficina pelos departamentos" />
+              </div>
+              {repartir && deps.length > 1 && (
+                <div className="dep-gerais">
+                  <div className="seg seg-sm" role="group" aria-label="Como se repartem as despesas de toda a oficina">
+                    <button aria-pressed={modoGerais === 'equal'} className={modoGerais === 'equal' ? 'on' : ''} onClick={() => setModoGerais('equal')}>Por igual</button>
+                    <button aria-pressed={modoGerais === 'custom'} className={modoGerais === 'custom' ? 'on' : ''} onClick={() => { setModoGerais('custom'); setDeps(ds => ds.some((x: any) => x.parteTxt) ? ds : ds.map((x: any, i: number) => ({ ...x, parteTxt: String(i === ds.length - 1 ? Math.round((100 - Math.floor(100 / ds.length * 100) / 100 * (ds.length - 1)) * 100) / 100 : Math.floor(100 / ds.length * 100) / 100).replace('.', ',') }))) }}>Percentagens</button>
+                  </div>
+                  {modoGerais === 'equal'
+                    ? <p className="lanc-nature">Cada um dos {deps.length} departamentos ligados fica com {String(Math.round(10000 / deps.length) / 100).replace('.', ',')}% dessas despesas.</p>
+                    : (() => {
+                        const soma = Math.round(deps.reduce((a: number, x: any) => a + (numPct(x.parteTxt) || 0), 0) * 100) / 100
+                        return (
+                          <>
+                            {deps.map((x: any, i: number) => (
+                              <div key={x.id} className="dep-linha">
+                                <label htmlFor={`dep-g-${x.id}`}>{x.name}</label>
+                                <div className="dias-in"><input id={`dep-g-${x.id}`} className="dep-parte" inputMode="decimal" aria-label={`Parte de ${x.name} nas despesas de toda a oficina, em percentagem`} value={x.parteTxt}
+                                  onChange={e => setDeps(ds => ds.map((y: any, j: number) => j === i ? { ...y, parteTxt: e.target.value.replace(/[^0-9.,]/g, '') } : y))} placeholder="0" /><span>%</span></div>
+                              </div>
+                            ))}
+                            <p className={`lanc-nature dep-soma ${Math.abs(soma - 100) > 0.01 ? 'mal' : ''}`} role="status">Soma: {String(soma).replace('.', ',')}%{Math.abs(soma - 100) > 0.01 ? ' (tem de dar 100%)' : ''}</p>
+                          </>
+                        )
+                      })()}
+                </div>
+              )}
+
               {deps.map((d: any, i: number) => {
                 const muda = (x: any) => setDeps(ds => ds.map((y, j) => j === i ? { ...y, ...x } : y))
                 const outros = deps.filter((o: any) => o.id !== d.id)
                 return (
                   <div key={d.id} className="dep-regra">
-                    <strong>{d.name}</strong>
+                    <div className="dep-cab">
+                      <strong>{d.name}</strong>
+                      {deps.length > 1 && (
+                        <button className="btn-ghost btn-sm dep-desligar" disabled={busy} onClick={() => setAsk({
+                          text: `Desligar ${d.name}?`,
+                          detail: 'Deixa de aparecer para lançar e sai da divisão das despesas de toda a oficina, que volta a ser por igual entre os que ficam. O que já lá foi lançado não se perde, e podes voltar a ligá-lo.',
+                          yes: 'Desligar', run: () => ligarDep(d, false) })}>Desligar</button>
+                      )}
+                    </div>
                     {outros.length > 0 && (
                       <div className="dep-linha">
                         <label htmlFor={`dep-p-${d.id}`}>Passa</label>
@@ -8358,8 +9755,50 @@ function Definicoes() {
                   </div>
                 )
               })}
-              <p className="hint" style={{ margin: '12px 0 0' }}>«Passa» serve para quando a equipa de um departamento trabalha para outro: a parte indicada, do lucro desse departamento (receita menos custos directos) ou da receita, sai do lucro de um e entra no do outro. Sem lucro, não passa nada. A comissão é uma percentagem do lucro do departamento (receita menos custos directos, sem as despesas de toda a oficina), pelo dinheiro que entrou no mês. Deixa vazio o que não se aplica.</p>
               <div className="lanc-acoes"><button className="btn-primary lanc-guardar" disabled={busy} onClick={guardarDeps}>{busy ? 'A guardar…' : 'Guardar departamentos'}</button></div>
+
+              {depsOff.length > 0 && (
+                <div className="dep-off">
+                  <div className="chip-group-t">Desligados</div>
+                  {depsOff.map((x: any) => (
+                    <div key={x.id} className="cat-linha off">
+                      <span className="cat-nome">{x.name}</span>
+                      <button className="btn-ghost btn-sm" disabled={busy} onClick={() => ligarDep(x, true)}>Ligar</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!novoDep ? (
+                <button className="chip chip-mais dep-novo" style={{ marginTop: 12 }} onClick={() => setNovoDep({ name: '', tracksVehicles: true })}><i className="ti ti-plus" aria-hidden="true"></i> Novo departamento</button>
+              ) : (
+                <div className="lanc-bloco dep-novo-form">
+                  <h2 className="sec-title">Novo departamento</h2>
+                  <label className="fl" htmlFor="nd-nome">Nome</label>
+                  <input id="nd-nome" value={novoDep.name} maxLength={40} onChange={e => setNovoDep({ ...novoDep, name: e.target.value })} placeholder="ex.: Chapa e pintura" />
+                  <div className="regra" style={{ marginTop: 8 }}>
+                    <div><strong>Trabalha em carros</strong><span>Os lançamentos deste departamento podem ser ligados a um carro.</span></div>
+                    <Sw on={novoDep.tracksVehicles} onChange={v => setNovoDep({ ...novoDep, tracksVehicles: v })} label="Este departamento trabalha em carros" />
+                  </div>
+                  <div className="lanc-acoes">
+                    <button className="btn-factura" onClick={() => setNovoDep(null)}>Cancelar</button>
+                    <button className="btn-primary lanc-guardar" disabled={busy || novoDep.name.trim().length < 2} onClick={criarDep}>Criar departamento</button>
+                  </div>
+                </div>
+              )}
+
+              <div className="dep-pessoal">
+                <div className="chip-group-t" id="dep-pes-t">Salários e bónus</div>
+                <p className="hint" style={{ margin: '0 0 8px' }}>As categorias marcadas ficam fora da linha «Antes dos salários» das Contas do mês. É sobre essa linha que se calculam a comissão e o que um departamento passa a outro.</p>
+                <div className="chips" role="group" aria-labelledby="dep-pes-t">
+                  {cats.filter((c: any) => c.flow === 'cost' && c.active && (maisPessoal || c.staff_cost || c.group_name === 'Pessoal')).map((c: any) => (
+                    <button key={c.id} className={`chip ${c.staff_cost ? 'on' : ''}`} aria-pressed={!!c.staff_cost} onClick={() => mudarCat(c, { staffCost: !c.staff_cost })}>{c.name}</button>
+                  ))}
+                  {!maisPessoal && cats.some((c: any) => c.flow === 'cost' && c.active && !c.staff_cost && c.group_name !== 'Pessoal') && (
+                    <button className="chip chip-mais" onClick={() => setMaisPessoal(true)}>Outras categorias…</button>
+                  )}
+                </div>
+              </div>
+              <p className="hint" style={{ margin: '12px 0 0' }}>«Passa» serve para quando a equipa de um departamento trabalha para outro: a parte indicada, do lucro desse departamento ou da receita, sai da conta de um e entra na do outro. Sem lucro, não passa nada. O lucro de um departamento, para a passagem e para a comissão, é o que ele recebeu menos os custos dele e menos a parte dele nas despesas de toda a oficina, antes dos salários e dos bónus, pelo dinheiro que entrou no mês. Deixa vazio o que não se aplica.</p>
             </div>
           )}
 

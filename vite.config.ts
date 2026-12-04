@@ -7,7 +7,7 @@ import path from 'path'
 // a correr. Custou-nos horas de diagnóstico a descobrir um cliente preso
 // numa versão antiga — com o carimbo, ver-se-ia num segundo.
 const BUILD = new Date().toISOString().slice(0, 16).replace('T', ' ')
-const PACOTE = 'v116'   // número do pacote — actualizar a cada entrega
+const PACOTE = 'v119'   // número do pacote — actualizar a cada entrega
 
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(BUILD), __APP_PACKAGE__: JSON.stringify(PACOTE) },
@@ -20,6 +20,9 @@ export default defineConfig({
       injectRegister: null,
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // O leitor de extractos (Excel e PDF) é grande e só o dono o usa: vai buscar-se à rede quando faz falta,
+        // em vez de pesar na instalação de toda a gente.
+        globIgnores: ['**/extracto*.js', '**/xlsx*.js', '**/pdf*.js'],
         navigateFallback: '/index.html',
       },
       manifest: {
