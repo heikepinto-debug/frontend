@@ -2679,3 +2679,49 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 
 
 @media (prefers-color-scheme: dark) { .sal-conta .sal-menos dd { color: #F87171; } }
+
+/* ── v120: total a entregar, adiantamentos e empréstimos ── */
+.sal-conta .sal-total { border-bottom: none; border-top: 1px solid var(--line-2); margin-top: 2px; }
+.sal-conta .sal-total dd { font-size: 16px; }
+.sal-cc-l { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; align-items: center; margin-bottom: 8px; }
+.sal-cc-l span { min-width: 0; font-size: 14px; }
+.sal-cc-l small, .sal-cc-i small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.35; }
+.sal-deve { margin-bottom: 8px; font-size: 14px; color: var(--ink-2); }
+.sal-deve strong { color: var(--ink); font-weight: 650; }
+.sal-cc-i { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sal-cc-i span { min-width: 0; }
+.sal-cc-i strong { font-weight: 600; }
+.sal-cc-i.pago { opacity: .6; }
+.sal-cc-form { margin-top: 10px; }
+@media (max-width: 360px) { .sal-cc-l { grid-template-columns: minmax(0, 1fr) 124px; } }
+.sal-cc-form .seg.seg-sm button, .sal-extra .seg.seg-sm button { min-height: 40px; }
+
+/* ── v121: Saúde da empresa (o ano) ───────────────────────────── */
+.saude-ano .ct-res { margin-bottom: 14px; }
+.sa-rot { display: block; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.sa-sub { margin: 6px 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+.sa-neg { color: var(--viz-desce); }
+.sa-barras { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; margin-top: 10px; }
+.sa-col { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.sa-cima { height: 96px; width: 100%; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--viz-eixo, var(--line-2)); }
+.sa-baixo { height: 56px; width: 100%; display: flex; align-items: flex-start; justify-content: center; }
+.sa-barras.so-neg .sa-cima { height: 8px; }
+.sa-b { display: block; width: 68%; max-width: 26px; }
+.sa-b.pos { background: var(--viz-3, #00a888); border-radius: 4px 4px 0 0; }
+.sa-b.neg { background: var(--viz-desce, #B91C1C); border-radius: 0 0 4px 4px; }
+.sa-col.a-correr .sa-b { opacity: .55; }
+.sa-mes { margin-top: 5px; font-size: 11px; color: var(--ink-2); }
+.sa-col.futuro .sa-mes { color: var(--ink-3); }
+.sa-factos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0 6px; }
+.sa-factos > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); min-width: 0; }
+.sa-factos span { display: block; font-size: 12.5px; color: var(--ink-2); }
+.sa-factos strong { display: block; margin-top: 2px; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sa-factos small { display: block; font-size: 12.5px; font-weight: 400; color: var(--ink-2); }
+.sa-rolo { overflow-x: auto; margin: 8px -4px 0; padding: 0 4px; }
+.sa-tabela { min-width: 560px; }
+.sa-tabela th, .sa-tabela td { white-space: nowrap; padding: 8px 6px; }
+.sa-tabela tbody th { text-align: left; font-weight: 600; position: sticky; left: 0; background: var(--s2); }
+.sa-tabela tbody th small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-3); }
+.sa-tabela tr.vazio td, .sa-tabela tr.vazio th { color: var(--ink-3); }
+.sa-ir { padding: 6px 0; }
+@media (min-width: 720px) { .sa-factos { grid-template-columns: repeat(4, minmax(0, 1fr)); } .sa-cima { height: 130px; } }

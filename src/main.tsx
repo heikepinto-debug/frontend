@@ -349,7 +349,7 @@ function Shell() {
   const [online, setOnline] = useState(navigator.onLine)
   const [pending, setPending] = useState(0)
   const [temUpdate, setTemUpdate] = useState(false)   // há versão nova à espera
-  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'team' | 'settings'>('home')
+  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings'>('home')
   const [resumeDraftId, setResumeDraftId] = useState<string | undefined>(undefined)
   const [leadPrefill, setLeadPrefill] = useState<any>(undefined)   // dados da marcação rápida + modo
   const [listFilter, setListFilter] = useState<ListFilter>('all')
@@ -455,6 +455,7 @@ function Shell() {
     { title: 'Dinheiro', items: [
       canLedger && nav('lancar', 'Lançamentos', 'ti-receipt', pendLedger || undefined, true),
       canDo('pricing:manage') && nav('gestao', 'Contas do mês', 'ti-report-money'),
+      canDo('pricing:manage') && nav('ano', 'Saúde da empresa', 'ti-heart-rate-monitor'),
       canDo('pricing:manage') && nav('extractos', 'Extractos', 'ti-file-import'),
       canDo('pricing:manage') && nav('salarios', 'Salários', 'ti-users-group'),
       canDo('config:manage') && nav('servicetypes', 'Serviços e preços', 'ti-tool'),
@@ -482,7 +483,7 @@ function Shell() {
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
   // Ecrãs "de topo": têm a barra de baixo no telemóvel. Os outros (carro,
   // entrada, assinatura…) são tarefas — têm o seu próprio "voltar".
-  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'extractos', 'salarios', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
+  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'ano', 'extractos', 'salarios', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
     'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings']
   const eTopo = TOPO.includes(view)
 
@@ -626,6 +627,7 @@ function Shell() {
         onEdit={(e: any) => { setLedgerEdit(e); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
         onOpenOS={(id: string) => { setOsId(id); setOsReturnTo('gestao'); setView('os') }} />}
       {view === 'extractos' && canDo('pricing:manage') && <Extractos />}
+      {view === 'ano' && canDo('pricing:manage') && <SaudeAno onContas={() => go('gestao')} />}
       {view === 'salarios' && canDo('pricing:manage') && <Salarios onContas={() => go('gestao')} />}
       {view === 'lancar' && <Lancar editEntry={ledgerEdit} carro={ledgerCar} anual={ledgerAnual} backLabel={ledgerBack === 'os' ? 'Carro' : ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
         onBack={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setView(ledgerBack) }}
@@ -7023,7 +7025,7 @@ function Extractos() {
 // nas contas (já pagos, por pagar, ou nada se já foram lançados à mão); reabrir apaga esses lançamentos.
 const SAL_DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado']
 const SAL_ORDEM = ['1', '2', '3', '4', '5', '6', '0']       // a semana começa à segunda
-const SAL_ACERTOS: [string, string][] = [['bonus', 'Bónus'], ['deduction', 'Desconto'], ['advance', 'Adiantamento']]
+const SAL_ACERTOS: [string, string][] = [['bonus', 'Bónus'], ['deduction', 'Desconto'], ['advance', 'Adiantamento (só este mês)']]
 const SAL_MODOS: [string, string][] = [['paid', 'Já paguei'], ['open', 'Ainda não paguei'], ['none', 'Já estão lançados']]
 const salNum = (v: any) => String(Math.round(Number(v) * 100) / 100).replace('.', ',')
 const salHoras = (v: any) => `${salNum(v)} h`
@@ -7074,10 +7076,10 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
   }
   useEffect(() => { setD(null); setAberta(null); setEd(null); setFechar(null); carregar() }, [mes])
   const rascunho = d?.status === 'draft'
-  const paraForm = (e: any) => ({ absences: [...(e?.absences || [])], granted: [...(e?.granted || [])], deficit: e?.deficit_hours ? salNum(e.deficit_hours) : '',
+  const paraForm = (p: any) => { const e = p?.entradas; return ({ adv: Object.fromEntries((p?.conta || []).map((x: any) => [x.id, String(x.pedido)])), absences: [...(e?.absences || [])], granted: [...(e?.granted || [])], deficit: e?.deficit_hours ? salNum(e.deficit_hours) : '',
     items: (e?.items || []).map((i: any) => ({ kind: i.kind, label: i.label, amount: String(i.amount), ...(i.from ? { from: i.from } : {}) })),
-    over: e?.override_net == null ? '' : String(e.override_net), comOver: e?.override_net != null, note: e?.note || '', novaFalta: '', novoDado: '' })
-  const mudou = (p: any) => !!p && !!ed && JSON.stringify({ ...ed, novaFalta: '', novoDado: '' }) !== JSON.stringify(paraForm(p.entradas))
+    over: e?.override_net == null ? '' : String(e.override_net), comOver: e?.override_net != null, note: e?.note || '', novaFalta: '', novoDado: '' }) }
+  const mudou = (p: any) => !!p && !!ed && JSON.stringify({ ...ed, novaFalta: '', novoDado: '' }) !== JSON.stringify(paraForm(p))
   const pessoaAberta = d?.people?.find((x: any) => x.staffId === aberta)
   const porGuardar = rascunho && mudou(pessoaAberta)
   // Antes de sair de uma pessoa com alterações por guardar, pergunta.
@@ -7087,7 +7089,7 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
   }
   const abrir = (p: any) => seguro(() => {
     if (aberta === p.staffId) { setAberta(null); setEd(null); return }
-    setAberta(p.staffId); setEd(rascunho ? paraForm(p.entradas) : null)
+    setAberta(p.staffId); setEd(rascunho ? paraForm(p) : null)
   })
   const guardar = async (p: any) => {
     if (busy || !ed) return
@@ -7102,10 +7104,11 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
       await api(`/api/v1/payroll/month/${mes}/staff/${p.staffId}`, { method: 'PUT', body: JSON.stringify({
         absences: ed.absences, granted: ed.granted, deficitHours: horas,
         items: itens.map((i: any) => ({ kind: i.kind, label: String(i.label).trim(), amount: parseFloat(i.amount), ...(i.from ? { from: i.from } : {}) })),
-        overrideNet: over, note: ed.note.trim() || null }) })
+        overrideNet: over, note: ed.note.trim() || null,
+        advanceAmounts: Object.fromEntries(Object.entries(ed.adv || {}).map(([k, v]: any) => [k, parseFloat(v) || 0])) }) })
       const r = await carregar()
       const novo = r?.people?.find((x: any) => x.staffId === p.staffId)
-      if (novo) setEd(paraForm(novo.entradas))
+      if (novo) setEd(paraForm(novo))
       limpar()
     } catch (e: any) { say('err', e?.message || 'Não guardou.') }
     finally { setBusy(false) }
@@ -7162,23 +7165,25 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
         {p.comissao && <div><dt>Comissão<small>{p.comissao.share < 100 ? `${salNum(p.comissao.share)}% da comissão de ${p.comissao.departmentName}: ` : ''}{salNum(p.comissao.percent)}% de {fmtMT(Math.max(0, p.comissao.base))}, {p.comissao.departmentName} antes dos salários</small></dt><dd>+{fmtMT(p.comissao.valor)}</dd></div>}
         {p.extrasRecibo.map((x: any, i: number) => <div key={'f' + i}><dt>{x.name}<small>todos os meses</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
         {p.bonus.map((x: any, i: number) => <div key={'b' + i}><dt>{x.label}<small>bónus</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
-        {(des.total > 0 || p.adiantado > 0) && <div className="sal-sub"><dt>Ganhou no mês</dt><dd>{fmtMT(p.bruto)}</dd></div>}
+        {(des.total > 0 || p.adiantado > 0 || (p.conta || []).length > 0) && <div className="sal-sub"><dt>Ganhou no mês</dt><dd>{fmtMT(p.bruto)}</dd></div>}
         {des.pedidos.map((x: any, i: number) => des.porDescontar > 0
           ? <div key={'d' + i}><dt>{x.label}<small>desconto pedido</small></dt><dd>{fmtMT(x.amount)}</dd></div>
           : <div key={'d' + i} className="sal-menos"><dt>{x.label}<small>desconto</small></dt><dd>−{fmtMT(x.amount)}</dd></div>)}
         {des.porDescontar > 0 && <div className="sal-menos sal-descontado"><dt>Descontado este mês</dt><dd>−{fmtMT(des.aplicado)}</dd></div>}
         {des.porDescontar > 0 && <div className="sal-nota"><dt>Os descontos não passam de um terço do que ganhou. Os outros {fmtMT(des.porDescontar)} {rascunho ? `seguem para ${mesSeg} ao fechar a folha` : `seguiram para ${mesSeg}`}.</dt></div>}
         {p.adiantamentos.map((x: any, i: number) => <div key={'a' + i} className="sal-menos"><dt>{x.label}<small>adiantamento, já entregue</small></dt><dd>−{fmtMT(x.amount)}</dd></div>)}
+        {(p.conta || []).map((x: any) => <div key={'c' + x.id} className={x.aplicado > 0 ? 'sal-menos sal-cc' : 'sal-cc'}><dt>{x.label}<small>{x.aplicado < x.pedido ? `queriam abater-se ${fmtMT(x.pedido)}, mas ${x.kind === 'loan' ? 'os descontos não passam de um terço do que ganhou' : 'não há salário que chegue'} · ` : ''}devia {fmtMT(x.saldo)}, {x.fica > 0 ? `fica a dever ${fmtMT(x.fica)}` : 'fica pago'}</small></dt><dd>{x.aplicado > 0 ? `−${fmtMT(x.aplicado)}` : fmtMT(0)}</dd></div>)}
         <div className="tot final pos"><dt>A pagar</dt><dd>{fmtMT(p.aPagar)}</dd></div>
         {p.overrideNet != null && <div className="sal-nota"><dt>Valor escrito à mão. Pela conta, eram {fmtMT(p.liquido)}.</dt></div>}
         {p.extrasAParte.map((x: any, i: number) => <div key={'p' + i} className="sal-aparte"><dt>{x.name}<small>pago à parte, fora do recibo</small></dt><dd>{fmtMT(x.amount)}</dd></div>)}
+        {p.aParte > 0 && <div className="tot sal-total"><dt>Total a entregar<small>o recibo, mais o que é pago à parte</small></dt><dd>{fmtMT(p.aPagar + p.aParte)}</dd></div>}
       </dl>
     )
   }
   const resumo = (p: any) => [p.faltas.dias.length ? (p.faltas.dias.length === 1 ? '1 falta' : `${p.faltas.dias.length} faltas`) : null,
     p.defice.aplica ? `${salHoras(p.defice.horas)} em falta` : null, p.comissao?.valor > 0 ? 'com comissão' : null,
-    p.descontos.aplicado > 0 ? 'com desconto' : null, p.adiantado > 0 ? 'com adiantamento' : null, p.overrideNet != null ? 'valor à mão' : null,
-    p.aParte > 0 ? `mais ${fmtMT(p.aParte)} à parte` : null].filter(Boolean).join(' · ')
+    p.descontos.aplicado > 0 ? 'com desconto' : null, (p.adiantado > 0 || p.contaAbatido > 0) ? 'abate adiantamento' : null, p.overrideNet != null ? 'valor à mão' : null,
+    p.aParte > 0 ? `${fmtMT(p.aParte)} à parte` : null].filter(Boolean).join(' · ')
   const pagamentos = (p: any) => (d.entries || []).filter((e: any) => e.staffId === p.staffId)
 
   return (
@@ -7228,7 +7233,7 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
                   <button className="pessoa-main" aria-expanded={ab} onClick={() => abrir(p)}>
                     <span className="pessoa-av" aria-hidden="true">{(p.name || '?').trim()[0]?.toUpperCase()}</span>
                     <span className="pessoa-txt"><strong>{p.name}</strong><span>{[p.roleTitle, resumo(p)].filter(Boolean).join(' · ') || (p.department || 'Toda a oficina')}</span></span>
-                    <span className="sal-p-val"><small>A pagar</small><strong>{fmtMT(p.aPagar)}</strong></span>
+                    <span className="sal-p-val"><small>{p.aParte > 0 ? 'Total a entregar' : 'A pagar'}</small><strong>{fmtMT(p.aPagar + p.aParte)}</strong></span>
                   </button>
                   {ab && (
                     <div className="pessoa-det sal-det">
@@ -7282,8 +7287,20 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
                               </div>
                             ))}
                             <button type="button" className="chip chip-mais sal-mais-acerto" onClick={() => setEd({ ...ed, items: [...ed.items, { kind: 'bonus', label: '', amount: '' }] })}><i className="ti ti-plus" aria-hidden="true"></i> Juntar acerto</button>
-                            <div className="lanc-nature">Bónus soma. Desconto (um dano, uma dívida) abate até um terço do que a pessoa ganhou no mês. Adiantamento é dinheiro que já lhe entregaste e lançaste em Salários nesse dia.</div>
+                            <div className="lanc-nature">Bónus soma. Desconto (um dano, uma dívida) abate até um terço do que a pessoa ganhou no mês. Para adiantamentos e empréstimos, regista-os na ficha da pessoa (Pessoas): a folha abate-os sozinha.</div>
                           </div>
+                          {(p.conta || []).length > 0 && (
+                            <div className="sal-campo sal-cc-ed">
+                              <div className="fl">Adiantamentos e empréstimos: quanto abater este mês</div>
+                              {p.conta.map((x: any) => (
+                                <div key={x.id} className="sal-cc-l">
+                                  <span>{x.label}<small>deve {fmtMT(x.saldo)}</small></span>
+                                  <MoneyInput value={ed.adv?.[x.id] ?? ''} onChange={v => setEd((cur: any) => ({ ...cur, adv: { ...cur.adv, [x.id]: v } }))} selectOnFocus />
+                                </div>
+                              ))}
+                              <div className="lanc-nature">Vem da ficha da pessoa. O adiantamento abate todo; o empréstimo abate a prestação, dentro do terço dos descontos. Põe 0 para não abater este mês. O que não abater fica para a folha seguinte.</div>
+                            </div>
+                          )}
                           <div className="sal-campo sal-mao">
                             <div className="sal-mao-l">
                               <span><strong>Escrever o valor à mão</strong><small>Em vez da conta, paga-se o que escreveres.</small></span>
@@ -7296,7 +7313,7 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
                             <input id={`sal-nota-${p.staffId}`} value={ed.note} maxLength={300} onChange={e => setEd({ ...ed, note: e.target.value })} placeholder="Para te lembrares do porquê" />
                           </div>
                           <div className="wf-nav">
-                            <button className="btn-ghost" disabled={busy || !mudou(p)} onClick={() => setEd(paraForm(p.entradas))}>Desfazer</button>
+                            <button className="btn-ghost" disabled={busy || !mudou(p)} onClick={() => setEd(paraForm(p))}>Desfazer</button>
                             <button className="btn-primary sal-guardar" disabled={busy || !mudou(p)} onClick={() => guardar(p)}>{busy ? 'A guardar…' : 'Guardar e refazer a conta'}</button>
                           </div>
                         </div>
@@ -7382,12 +7399,31 @@ function SalPessoas({ say }: { say: SalDizer }) {
     setBusy(true)
     try {
       await api(f.id ? `/api/v1/payroll/staff/${f.id}` : '/api/v1/payroll/staff', { method: f.id ? 'PATCH' : 'POST', body: JSON.stringify(corpo) })
-      say('ok', f.id ? 'Guardado. As folhas por fechar já usam estes valores.' : `${corpo.name} entrou na folha.`); setF(null); carregar()
+      say('ok', f.id ? 'Guardado. As folhas por fechar já usam estes valores.' : `${corpo.name} entrou na folha.`); setF(null); setCc(null); carregar()
     } catch (e: any) { say('err', e?.message || 'Não guardou.') }
     finally { setBusy(false) }
   }
   const deps: any[] = d?.departments || [], cats: any[] = d?.categories || []
   const comDep = deps.find((x: any) => x.id === f?.commissionDepartmentId)
+  const ccVazio = { kind: 'advance', amount: '', date: dataLocal(), method: 'cash', installment: '', note: '', launch: true }
+  const [cc, setCc] = useState<any>(null)        // o adiantamento ou empréstimo que se está a registar
+  const [ask, setAsk] = useState<any>(null)
+  const pessoaF = d?.staff?.find((x: any) => x.id === f?.id)
+  const registar = async () => {
+    if (!cc || busy) return
+    const valor = parseFloat(cc.amount), prest = cc.installment === '' ? null : parseFloat(cc.installment)
+    if (!(valor > 0)) { say('err', 'Escreve o valor que entregaste.'); return }
+    if (cc.kind === 'loan' && prest != null && !(prest > 0 && prest <= valor)) { say('err', 'A prestação tem de ser maior do que zero e não passar do empréstimo.'); return }
+    setBusy(true)
+    try {
+      await api('/api/v1/payroll/advances', { method: 'POST', body: JSON.stringify({ staffId: f.id, kind: cc.kind, amount: valor, date: cc.date, launch: !!cc.launch,
+        ...(cc.launch ? { method: cc.method } : {}), installment: cc.kind === 'loan' ? prest : null, note: cc.note.trim() || null }) })
+      setCc(null); await carregar(); say('ok', `${cc.kind === 'loan' ? 'Empréstimo registado' : 'Adiantamento registado'}${cc.launch ? ' e lançado nas contas' : ''}. A folha passa a abatê-lo sozinha.`)
+    } catch (e: any) { say('err', e?.message || 'Não registou.') }
+    finally { setBusy(false) }
+  }
+  const apagarCc = (a: any) => setAsk({ text: `Apagar este ${a.kind === 'loan' ? 'empréstimo' : 'adiantamento'} de ${fmtMT(a.amount)}?`, detail: a.launched ? 'O lançamento que ele fez nas contas também é apagado.' : 'Nas contas não muda nada: não tinha sido lançado por aqui.', yes: 'Apagar', danger: true,
+    run: async () => { try { await api(`/api/v1/payroll/advances/${a.id}`, { method: 'DELETE' }); await carregar(); say('ok', 'Apagado.') } catch (e: any) { say('err', e?.message || 'Não apagou.') } } })
   const mudaExtra = (i: number, m: any) => setF((c: any) => ({ ...c, extras: c.extras.map((y: any, k: number) => k === i ? { ...y, ...m } : y) }))
   if (!d) return <p className="empty">A carregar…</p>
   if (f) return (
@@ -7471,6 +7507,44 @@ function SalPessoas({ say }: { say: SalDizer }) {
           <div className="lanc-nature">No mês em que entra ou sai, o salário é na proporção das horas desse período. Depois da data de saída deixa de aparecer na folha.</div>
         </div>
       )}
+      {f.id && pessoaF && (
+        <div className="lanc-bloco sal-cc-bloco">
+          <div className="sec-title">Adiantamentos e empréstimos</div>
+          {pessoaF.advances.length === 0 && !cc && <div className="lanc-nature" style={{ marginTop: 0 }}>Nada registado. Quando lhe entregares dinheiro por conta do salário, ou um empréstimo, regista aqui: a folha abate-o sozinha.</div>}
+          {pessoaF.owes > 0 && <div className="sal-deve">Deve <strong>{fmtMT(pessoaF.owes)}</strong></div>}
+          {pessoaF.advances.map((a: any) => (
+            <div key={a.id} className={`sal-cc-i ${a.balance > 0 ? '' : 'pago'}`}>
+              <span><strong>{a.kind === 'loan' ? 'Empréstimo' : 'Adiantamento'} de {fmtMT(a.amount)}</strong>
+                <small>{dataPt(a.givenOn)}{a.note ? ` · ${a.note}` : ''}{a.kind === 'loan' ? ` · ${a.installment ? `${fmtMT(a.installment)} por mês` : 'abate o que couber em cada mês'}` : ''}{a.launched ? '' : ' · não lançado por aqui'}</small>
+                <small>{a.balance > 0 ? (a.repaid > 0 ? `já abateu ${fmtMT(a.repaid)}, faltam ${fmtMT(a.balance)}` : `por abater: ${fmtMT(a.balance)}`) : 'pago'}</small></span>
+              {a.repaid === 0 && <button type="button" className="sal-tirar" aria-label={`Apagar ${a.kind === 'loan' ? 'empréstimo' : 'adiantamento'} de ${fmtMT(a.amount)}`} onClick={() => apagarCc(a)}><i className="ti ti-trash" aria-hidden="true"></i></button>}
+            </div>
+          ))}
+          {!cc && <button type="button" className="chip chip-mais sal-cc-novo" style={{ marginTop: 10 }} onClick={() => setCc({ ...ccVazio })}><i className="ti ti-plus" aria-hidden="true"></i> Registar adiantamento ou empréstimo</button>}
+          {cc && (
+            <div className="sal-extra sal-cc-form">
+              <div className="seg seg-sm" role="group" aria-label="O que é">
+                <button aria-pressed={cc.kind === 'advance'} className={cc.kind === 'advance' ? 'on' : ''} onClick={() => setCc({ ...cc, kind: 'advance' })}>Adiantamento</button>
+                <button aria-pressed={cc.kind === 'loan'} className={cc.kind === 'loan' ? 'on' : ''} onClick={() => setCc({ ...cc, kind: 'loan' })}>Empréstimo</button>
+              </div>
+              <div className="lanc-nature" style={{ marginTop: 0 }}>{cc.kind === 'advance' ? 'Dinheiro por conta do salário: abate todo na folha seguinte.' : 'Abate às prestações, e nunca mais de um terço do que a pessoa ganhou no mês (com os outros descontos).'}</div>
+              <div><label className="fl" htmlFor="sal-cc-valor">Valor entregue</label><MoneyInput id="sal-cc-valor" value={cc.amount} onChange={v => setCc((c: any) => ({ ...c, amount: v }))} /></div>
+              {cc.kind === 'loan' && <div><label className="fl" htmlFor="sal-cc-prest">Prestação por mês <span className="opt-tag">opcional</span></label><MoneyInput id="sal-cc-prest" value={cc.installment} onChange={v => setCc((c: any) => ({ ...c, installment: v }))} /><div className="lanc-nature">Sem prestação, abate em cada mês o que couber no terço.</div></div>}
+              <div><label className="fl" htmlFor="sal-cc-dia">Entregue a</label><input id="sal-cc-dia" type="date" max={dataLocal()} value={cc.date} onChange={e => setCc({ ...cc, date: e.target.value })} /></div>
+              <div><label className="fl" htmlFor="sal-cc-nota">Nota <span className="opt-tag">opcional</span></label><input id="sal-cc-nota" value={cc.note} maxLength={120} onChange={e => setCc({ ...cc, note: e.target.value })} /></div>
+              <div className="sal-mao-l">
+                <span><strong>Lançar já nas contas</strong><small>Em Salários, no dia da entrega. Desliga se já o lançaste à mão.</small></span>
+                <Interruptor on={cc.launch} label="Lançar já nas contas" onChange={v => setCc({ ...cc, launch: v })} />
+              </div>
+              {cc.launch && <div><label className="fl" htmlFor="sal-cc-meio">Por onde saiu</label><select id="sal-cc-meio" value={cc.method} onChange={e => setCc({ ...cc, method: e.target.value })}>{LANC_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}
+              <div className="wf-nav" style={{ marginTop: 4 }}>
+                <button className="btn-ghost" onClick={() => setCc(null)}>Cancelar</button>
+                <button className="btn-primary sal-cc-guardar" disabled={busy} onClick={registar}>Registar</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {f.id && (
         <div className="sal-mao-l sal-activa" style={{ marginTop: 14 }}>
           <span><strong>Está nas folhas</strong><small>Desliga para a tirar das folhas novas. As que já estão fechadas não mudam.</small></span>
@@ -7481,6 +7555,7 @@ function SalPessoas({ say }: { say: SalDizer }) {
         <button className="btn-ghost" onClick={() => setF(null)}>Cancelar</button>
         <button className="btn-primary sal-guardar-p" disabled={busy} onClick={guardar}>{busy ? 'A guardar…' : f.id ? 'Guardar' : 'Juntar à folha'}</button>
       </div>
+      <ConfirmBox ask={ask} onYes={() => { const a = ask; setAsk(null); a?.run?.() }} onNo={() => setAsk(null)} />
     </div>
   )
   const activas = d.staff.filter((p: any) => p.active), fora = d.staff.filter((p: any) => !p.active)
@@ -7489,7 +7564,7 @@ function SalPessoas({ say }: { say: SalDizer }) {
       <button className="pessoa-main" onClick={() => editar(p)}>
         <span className="pessoa-av" aria-hidden="true">{(p.name || '?').trim()[0]?.toUpperCase()}</span>
         <span className="pessoa-txt"><strong>{p.name}</strong><span>{[p.roleTitle, p.department || 'Toda a oficina', p.attendanceApplies ? null : 'sem controlo de horas',
-          p.commissionDepartmentId ? 'com comissão' : null, p.extras.length ? (p.extras.length === 1 ? p.extras[0].name : `${p.extras.length} pagamentos fixos`) : null].filter(Boolean).join(' · ')}</span></span>
+          p.commissionDepartmentId ? 'com comissão' : null, p.extras.length ? (p.extras.length === 1 ? p.extras[0].name : `${p.extras.length} pagamentos fixos`) : null, p.owes > 0 ? `deve ${fmtMT(p.owes)}` : null].filter(Boolean).join(' · ')}</span></span>
         <span className="sal-p-val"><small>{p.active ? 'Salário' : 'Fora da folha'}</small><strong>{fmtMT(p.baseSalary)}</strong></span>
       </button>
     </div>
@@ -7623,6 +7698,105 @@ function SalRegras({ say }: { say: SalDizer }) {
         </div>
       </section>
     </>
+  )
+}
+
+// ── SAÚDE DA EMPRESA — o ano, mês a mês e acumulado (v121, só o dono) ──
+// Os números de cada mês são os das Contas do mês: dinheiro que entrou e saiu nesse mês, sem IVA.
+function SaudeAno({ onContas }: { onContas?: () => void }) {
+  const [ano, setAno] = useState(new Date().getFullYear())
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  useEffect(() => { setD(null); setErro(null); api(`/api/v1/ledger/year?year=${ano}`).then(setD).catch((e: any) => setErro(e?.message || 'Não foi possível carregar o ano.')) }, [ano])
+  const sinal = (v: number) => (v < 0 ? '−' : '') + fmtMT(Math.abs(v))
+  const curto = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString('pt-PT', { month: 'short' }).replace('.', '')
+  const T = d?.totals, ms: any[] = (d?.months || []).filter((m: any) => !m.futuro)
+  const comDados = ms.filter(m => m.temDados)
+  const maior = Math.max(1, ...ms.map(m => Math.abs(m.lucroLiquido)))
+  const temNeg = ms.some(m => m.lucroLiquido < 0), temPos = ms.some(m => m.lucroLiquido > 0)
+  const fechados = comDados.filter(m => !m.aCorrer)
+  const melhor = fechados.length ? fechados.reduce((a, m) => m.lucroLiquido > a.lucroLiquido ? m : a) : null
+  const pior = fechados.length > 1 ? fechados.reduce((a, m) => m.lucroLiquido < a.lucroLiquido ? m : a) : null
+  const prejuizos = fechados.filter(m => m.lucroLiquido < 0).length
+  const media = fechados.length ? fechados.reduce((a, m) => a + m.lucroLiquido, 0) / fechados.length : null
+  const ultimo = ms.length ? ms[ms.length - 1] : null
+  const P = d?.pendentes
+  return (
+    <main className="reception contas saude-ano">
+      <div className="page-head"><h1>Saúde da empresa</h1></div>
+      <div className="g-mes">
+        <button className="btn-ghost btn-sm" onClick={() => setAno(ano - 1)} disabled={!d || ano <= d.firstYear} aria-label="Ano anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
+        <span>{ano}</span>
+        <button className="btn-ghost btn-sm" onClick={() => setAno(ano + 1)} disabled={!d || ano >= d.thisYear} aria-label="Ano seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+      </div>
+      {erro && <div className="banner err"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && comDados.length === 0 && <section className="lanc-card sal-vazio"><h2>Ainda não há contas em {ano}</h2><p>Este ecrã junta os meses das Contas do mês. Quando houver recebimentos e gastos lançados, aparecem aqui mês a mês e somados.</p></section>}
+      {d && comDados.length > 0 && (
+        <>
+          <section className="ct-res sa-heroi">
+            <span className="sa-rot">{T.lucroLiquido < 0 ? 'Prejuízo' : 'Lucro líquido'} de {ano}{ultimo && ano === d.thisYear ? `, até ${mesNome(ultimo.month).split(' ')[0].toLowerCase()}` : ''}</span>
+            <strong className={`pf-num ${T.lucroLiquido < 0 ? 'sa-neg' : ''}`}>{sinal(T.lucroLiquido)}</strong>
+            <p className="sa-sub">Depois de tudo pago, salários incluídos.{T.margem != null ? ` De cada 100 MT recebidos, ${T.lucroLiquido >= 0 ? 'ficaram' : 'perderam-se'} ${String(Math.abs(T.margem)).replace('.', ',')}.` : ''}</p>
+            <dl className="ct-conta pf-conta dc-conta">
+              <div><dt>Recebido<small>sem IVA, em {T.mesesComDados === 1 ? '1 mês' : `${T.mesesComDados} meses`}</small></dt><dd>{fmtMT(T.receita)}</dd></div>
+              {T.custosCarros !== 0 && <div><dt>Custos dos carros</dt><dd>{sinal(-T.custosCarros)}</dd></div>}
+              <div><dt>Despesas da oficina, sem salários</dt><dd>{sinal(-T.despesas)}</dd></div>
+              <div className="tot"><dt>Antes dos salários</dt><dd>{sinal(T.antesSalarios)}</dd></div>
+              <div><dt>Salários e bónus</dt><dd>{sinal(-T.pessoal)}</dd></div>
+              <div className={`tot final ${T.lucroLiquido < 0 ? 'neg' : 'pos'}`}><dt>{T.lucroLiquido < 0 ? 'Prejuízo' : 'Lucro líquido'}</dt><dd>{sinal(T.lucroLiquido)}</dd></div>
+            </dl>
+          </section>
+
+          <section className="ct-res sa-meses">
+            <h2 className="sec-title">Lucro líquido de cada mês</h2>
+            <div className={`sa-barras ${temNeg ? 'com-neg' : ''} ${temPos ? '' : 'so-neg'}`} role="img" aria-label={`Lucro líquido de cada mês de ${ano}: ${ms.map(m => `${curto(m.month)} ${sinal(m.lucroLiquido)}`).join('; ')}`}>
+              {d.months.map((m: any) => (
+                <div key={m.month} className={`sa-col ${m.futuro ? 'futuro' : ''} ${m.aCorrer ? 'a-correr' : ''}`} title={m.futuro ? '' : `${mesNome(m.month)}: ${sinal(m.lucroLiquido)}`}>
+                  <div className="sa-cima">{!m.futuro && m.lucroLiquido > 0 && <span className="sa-b pos" style={{ height: `${Math.max(3, m.lucroLiquido / maior * 100)}%` }} />}</div>
+                  {temNeg && <div className="sa-baixo">{!m.futuro && m.lucroLiquido < 0 && <span className="sa-b neg" style={{ height: `${Math.max(3, -m.lucroLiquido / maior * 100)}%` }} />}</div>}
+                  <span className="sa-mes">{curto(m.month)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="sa-factos">
+              {media != null && <div><span>Média por mês fechado</span><strong>{sinal(media)}</strong></div>}
+              {melhor && <div><span>Melhor mês</span><strong>{mesNome(melhor.month).split(' ')[0]}<small>{sinal(melhor.lucroLiquido)}</small></strong></div>}
+              {pior && pior.month !== melhor?.month && <div><span>Pior mês</span><strong>{mesNome(pior.month).split(' ')[0]}<small>{sinal(pior.lucroLiquido)}</small></strong></div>}
+              {fechados.length > 0 && <div><span>Meses com prejuízo</span><strong>{prejuizos === 0 ? 'Nenhum' : `${prejuizos} de ${fechados.length}`}</strong></div>}
+            </div>
+            <div className="sa-rolo">
+              <table className="pf-tabela sa-tabela">
+                <thead><tr><th scope="col">Mês</th><th scope="col">Lucro líquido</th><th scope="col">Acumulado</th><th scope="col">Recebido</th><th scope="col">Antes dos salários</th><th scope="col">Salários</th></tr></thead>
+                <tbody>
+                  {ms.filter((m: any) => !comDados.length || m.month >= comDados[0].month).map((m: any) => (
+                    <tr key={m.month} className={m.temDados ? '' : 'vazio'}>
+                      <th scope="row">{mesNome(m.month).split(' ')[0]}{m.aCorrer && <small>a correr</small>}</th>
+                      <td className={m.lucroLiquido < 0 ? 'sa-neg' : ''}>{sinal(m.lucroLiquido)}</td><td className={m.acumulado < 0 ? 'sa-neg' : ''}><strong>{sinal(m.acumulado)}</strong></td>
+                      <td>{fmtMT(m.receita)}</td><td>{sinal(m.antesSalarios)}</td><td>{fmtMT(m.pessoal)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="hint">Conta o dinheiro que entrou e saiu em cada mês, sem IVA: são os números das Contas do mês, somados.{onContas && <> <button type="button" className="ct-ir-extractos sa-ir" onClick={onContas}>Ver as Contas do mês</button></>}</p>
+          </section>
+
+          {ano === d.thisYear && (
+            <section className="ct-res sa-pend">
+              <h2 className="sec-title">O que está por acertar, hoje</h2>
+              <dl className="ct-conta pf-conta dc-conta">
+                <div><dt>Por receber<small>carros por pagar e o que lançaste como «por receber»</small></dt><dd>{fmtMT(P.aReceber)}</dd></div>
+                <div><dt>Por pagar<small>o que a oficina deve</small></dt><dd>{sinal(-P.aPagar)}</dd></div>
+                {P.pessoalDeve > 0 && <div><dt>Adiantamentos e empréstimos ao pessoal<small>ainda por abater nos salários</small></dt><dd>{fmtMT(P.pessoalDeve)}</dd></div>}
+                <div className="tot final pos"><dt>Se tudo fosse acertado</dt><dd>{sinal(T.lucroLiquido + P.aReceber - P.aPagar)}</dd></div>
+              </dl>
+              <p className="hint">É o lucro do ano, mais o que há a receber, menos o que há a pagar.</p>
+            </section>
+          )}
+        </>
+      )}
+    </main>
   )
 }
 
@@ -8073,7 +8247,12 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                 <dl className="ct-conta pf-conta">
                   <div><dt><i className="pf-sw v1" aria-hidden="true"></i>Custos dos carros<small>peças e serviços lançados para carros</small></dt><dd>−{fmtMT(R.custosCarros)}<small>{parte(R.custosCarros)}</small></dd></div>
                   <div className="tot"><dt>Lucro dos trabalhos</dt><dd>{semSinal(R.lucro)}<small>{parte(R.lucro)}</small></dd></div>
-                  <div><dt><i className="pf-sw v2" aria-hidden="true"></i>Despesas da oficina<small>{R.despesasFixas > 0 ? `${fmtMT(R.despesasFixas)} são custos fixos` : 'salários, renda, consumíveis, combustível…'}{R.amortizado > 0 ? `; inclui ${fmtMT(R.amortizado)} de contas repartidas pelos meses` : ''}</small></dt><dd>−{fmtMT(R.despesasOficina)}<small>{parte(R.despesasOficina)}</small></dd></div>
+                  {!(R.pessoal > 0) && <div><dt><i className="pf-sw v2" aria-hidden="true"></i>Despesas da oficina<small>{R.despesasFixas > 0 ? `${fmtMT(R.despesasFixas)} são custos fixos` : 'salários, renda, consumíveis, combustível…'}{R.amortizado > 0 ? `; inclui ${fmtMT(R.amortizado)} de contas repartidas pelos meses` : ''}</small></dt><dd>−{fmtMT(R.despesasOficina)}<small>{parte(R.despesasOficina)}</small></dd></div>}
+                  {R.pessoal > 0 && <>
+                    <div className="ct-sem-pessoal"><dt><i className="pf-sw v2" aria-hidden="true"></i>Despesas da oficina, sem salários<small>renda, consumíveis, combustível…{R.amortizado > 0 ? `; inclui ${fmtMT(R.amortizado)} de contas repartidas pelos meses` : ''}</small></dt><dd>−{fmtMT(R.despesasOficina - R.pessoal)}<small>{parte(R.despesasOficina - R.pessoal)}</small></dd></div>
+                    <div className="tot ct-antes-sal"><dt>Antes dos salários</dt><dd>{semSinal(R.antesSalarios)}<small>{R.antesSalarios >= 0 ? parte(R.antesSalarios) : ''}</small></dd></div>
+                    <div className="ct-pessoal"><dt><i className="pf-sw v2" aria-hidden="true"></i>Salários e bónus<small>o que se pagou ao pessoal neste mês</small></dt><dd>−{fmtMT(R.pessoal)}<small>{parte(R.pessoal)}</small></dd></div>
+                  </>}
                   <div className={`tot final ${R.lucroLiquido < 0 ? 'neg' : 'pos'}`}><dt><i className="pf-sw v3" aria-hidden="true"></i>{R.lucroLiquido < 0 ? 'Prejuízo do mês' : 'Fica: lucro líquido'}</dt><dd>{semSinal(R.lucroLiquido)}<small>{R.lucroLiquido >= 0 ? parte(R.lucroLiquido) : ''}</small></dd></div>
                 </dl>
                 <p className="hint">
@@ -8311,7 +8490,7 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                     <div key={r.id} className={`lanc-recent-row com-acoes ${r.counts_in_result === false ? 'neutral' : ''} ${sel ? 'a-escolher' : ''} ${sel?.has(r.id) ? 'escolhido' : ''}`}>
                       <button className="lanc-recent-main" role={sel ? 'checkbox' : undefined} aria-checked={sel ? sel.has(r.id) : undefined} onClick={() => sel ? tocarSel(r.id) : onEdit(r)}>
                         {sel && <span className={`ct-visto ${sel.has(r.id) ? 'on' : ''}`} aria-hidden="true">{sel.has(r.id) && <i className="ti ti-check"></i>}</span>}
-                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}{r.source === 'payroll' && <span className="g-tag g-folha">da folha</span>}{r.statement_line_id && <span className="g-tag g-extracto">no extracto</span>}</span>
+                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}{r.source === 'payroll' && <span className="g-tag g-folha">da folha</span>}{r.source === 'advance' && <span className="g-tag g-folha">adiantamento</span>}{r.statement_line_id && <span className="g-tag g-extracto">no extracto</span>}</span>
                         <span className="sub">{[r.description, r.counterparty, diaCurto(r.acct_date), r.payment_method ? LANC_METHOD_LABEL[r.payment_method] : null,
                           r.has_receipt ? 'com factura' : 'sem factura', r.vat > 0 ? `inclui ${fmtMT(r.vat)} de IVA` : null,
                           r.pending_review ? `lançado por ${r.created_by_name || 'equipa'}, ainda fora das contas` : null].filter(Boolean).join(' · ')}</span>
