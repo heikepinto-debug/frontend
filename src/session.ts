@@ -95,7 +95,10 @@ export const useSession = create<Session>()(
 // Em modo escuro os fundos da marca são escuros (a cor da marca com pouca
 // opacidade) e o texto «da marca» é claro; em modo claro, o contrário.
 // Sem isto, os fundos claros da marca ficavam com texto claro por cima.
-const modoEscuro = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches
+// (Declarada como função, e não como constante: ao recarregar a página a sessão guardada é reposta ainda
+//  durante a criação da loja, mais acima, e uma constante definida aqui em baixo ainda não existiria —
+//  o erro era engolido e a aplicação ficava com a cor de origem em vez da cor da oficina.)
+function modoEscuro() { return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches }
 export function applyBranding(t: Tenant) {
   const root = document.documentElement
   const escuro = modoEscuro()
