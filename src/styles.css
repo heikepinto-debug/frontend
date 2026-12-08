@@ -1093,10 +1093,6 @@ textarea { resize: vertical; line-height: 1.55; }
 .supp-price-val { font-size: 13.5px; font-weight: 700; color: var(--brand-dark); }
 .supp-price-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .supp-price-form input { width: 100%; box-sizing: border-box; }
-.supp-price-sug { margin-top: 10px; padding: 9px 11px; background: var(--brand-bg); border-radius: 8px; }
-.supp-price-sug-label { font-size: 11.5px; font-weight: 600; color: var(--brand-dark); }
-.supp-price-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.supp-price-chip { font-size: 12px; font-weight: 600; padding: 5px 10px; border: 1.5px solid var(--brand-border); border-radius: 14px; background: var(--s1); color: var(--brand-dark); cursor: pointer; }
 
 /* Preço por serviço (só gestão) */
 .svc-pricing { margin-top: 12px; padding: 12px; background: var(--brand-bg); border: 1px solid var(--brand-border); border-radius: 9px; }
@@ -1107,8 +1103,6 @@ textarea { resize: vertical; line-height: 1.55; }
 
 /* Totais do orçamento por departamento */
 .budget-box { margin-top: 16px; padding: 14px 16px; background: var(--s1); border: 1.5px solid var(--brand-border); border-radius: 12px; }
-.budget-title { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 700; color: var(--brand-dark); margin-bottom: 12px; }
-.budget-title i { font-size: 17px; }
 .budget-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .budget-row:first-of-type { border-top: none; }
 .budget-dept { color: var(--ink); }
@@ -1119,17 +1113,8 @@ textarea { resize: vertical; line-height: 1.55; }
 .budget-hint { font-size: 11.5px; color: #B45309; margin: 8px 0 0; }
 
 /* Custos do serviço (cascata) */
-.svc-costs { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--brand-border); }
-.svc-costs-title { font-size: 12px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 8px; }
-.svc-cost-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
-.svc-cost-row:first-of-type { border-top: none; }
-.svc-cost-info { flex: 1; }
-.svc-cost-label { display: block; font-size: 13.5px; color: var(--ink); font-weight: 600; }
-.svc-cost-meta { display: block; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
-.svc-cost-amt { font-size: 13.5px; font-weight: 700; color: var(--ink); }
 .svc-cost-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; background: var(--s1); border: 1px solid var(--brand-border); border-radius: 9px; }
 .svc-cost-form input, .svc-cost-form select { width: 100%; box-sizing: border-box; }
-.svc-cost-internal { padding: 8px; background: var(--brand-bg); border-radius: 7px; }
 
 /* Margem por departamento */
 .budget-head-row, .budget-drow { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 6px; align-items: center; }
@@ -1147,11 +1132,6 @@ textarea { resize: vertical; line-height: 1.55; }
 .budget-client-val { font-weight: 700; color: var(--brand-dark); }
 
 /* Validação de custos */
-.svc-costs-pend { font-size: 10.5px; font-weight: 700; color: #B45309; background: #FEF3C7; padding: 1px 8px; border-radius: 8px; margin-left: 8px; }
-.svc-cost-row.unvalidated { background: #FFFDF5; }
-.svc-cost-pend-tag { font-size: 10px; font-weight: 700; color: #B45309; margin-left: 7px; }
-.svc-cost-ok { background: #FEF3C7; border: 1.5px solid #FCD34D; color: #B45309; border-radius: 7px; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-.svc-cost-okd { background: none; border: none; color: #15803D; cursor: pointer; font-size: 18px; flex-shrink: 0; }
 
 /* QC: item obrigatório por pedido do cliente */
 .qc-cond { font-size: 10px; font-weight: 700; color: #B45309; background: #FEF3C7; padding: 1px 7px; border-radius: 8px; margin-left: 6px; }
@@ -1315,12 +1295,6 @@ textarea { resize: vertical; line-height: 1.55; }
 .lanc-del { color: #B91C1C; }
 
 /* ── Gastos deste carro (OS) + escolher carro no Lançar ── */
-.gastos-box { border: 1px solid var(--line-2); border-radius: var(--radius); padding: 14px; margin-top: 14px; background: var(--s1); }
-.gastos-resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
-.gastos-resumo > div { background: var(--s2); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-.gastos-resumo span { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .03em; font-weight: 700; }
-.gastos-resumo strong { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
-.gastos-resumo strong.cost { color: #B91C1C; } .gastos-resumo strong.rev { color: #15803D; }
 .lanc-car-sel { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--s1); border: 1px solid var(--line-2); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .lanc-car-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; max-height: 220px; overflow-y: auto; }
 .lanc-car-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--s1); cursor: pointer; }
@@ -2821,3 +2795,19 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 @media (max-width: 360px) { .pay-head .btn-sm { width: 100%; justify-content: center; } }
 .orc-nova > input { min-height: 44px; }
 .orc-val .money-input input { min-height: 44px; }
+
+/* v125 — a fila diz porque uma entrada não subiu; a versão do servidor; a recusa no assistente */
+.sidebar-ver.srv { padding-top: 0; margin-top: -4px; }
+.sidebar-ver.srv.atras { color: #F59E0B; font-weight: 700; }
+.hoje-body > .banner.srv-atras { margin-bottom: 14px; }
+.queue-card.recusada { border-color: #FCA5A5; }
+.queue-nota { margin-top: 8px; font-size: 13px; line-height: 1.4; color: var(--ink-2); }
+.queue-km { margin-top: 10px; }
+.queue-km-linha { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.queue-km-linha input { flex: 1 1 120px; min-width: 0; min-height: 44px; }
+.queue-km-linha .btn-sm { min-height: 44px; }
+.queue-card .btn-ghost.danger { min-width: 44px; min-height: 44px; justify-content: center; }
+.recusa-box .recusa-motivo { font-weight: 600; color: var(--danger); overflow-wrap: anywhere; }
+/* o título de uma entrada que não subiu não leva o verde de «correu bem» */
+.recusa-box .success-number, .success-box.nao-subiu .success-number { color: var(--ink); font-size: 26px; line-height: 1.2; }
+.recusa-box .success-actions button { min-height: 48px; white-space: normal; line-height: 1.25; }

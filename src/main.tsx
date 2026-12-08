@@ -7,7 +7,7 @@ import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { useSession } from './session'
-import { api, offline, uploadPhoto, startAutoSync, API, API_EM_FALTA } from './api'
+import { api, offline, uploadPhoto, startAutoSync, API, API_EM_FALTA, lerServidor, servidorParaTras, eRecusa, recusaPorRelato, comRelatoDosServicos, semRelato } from './api'
 import { registerSW } from 'virtual:pwa-register'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
@@ -121,7 +121,7 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
 }
 const nomeCarro = (c: any) => [c.brand, c.model].filter(Boolean).join(' ') || c.plate || 'Carro'
 const MOTIVOS_PARADO = ['À espera de peça', 'À espera do cliente', 'À espera de pagamento', 'Trabalho demorado', 'Outro']
-function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload }: { data: any; nome: string; oficina: string; onOpenCar: (id: string) => void; onList: (f: string) => void; onGo: (v: string) => void; onReload: () => void }) {
+function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }: { data: any; nome: string; oficina: string; onOpenCar: (id: string) => void; onList: (f: string) => void; onGo: (v: string) => void; onReload: () => void; aviso?: any }) {
   const [just, setJust] = useState<any>(null)   // pendente a justificar: { item, reason, note, days }
   const [justErr, setJustErr] = useState<string | null>(null)
   const [justBusy, setJustBusy] = useState(false)
@@ -189,6 +189,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload }: { data
       </header>
 
       <div className="hoje-body">
+        {aviso}
         {needs.length > 0 && (
           <section>
             <h2 className="sec-title">Precisa de ti</h2>
@@ -349,6 +350,13 @@ function Shell() {
   const [online, setOnline] = useState(navigator.onLine)
   const [pending, setPending] = useState(0)
   const [temUpdate, setTemUpdate] = useState(false)   // há versão nova à espera
+  // (v125) Que pacote corre o servidor: se ficou para trás num deploy, o dono é avisado e a fila sabe porquê recusa.
+  const [srv, setSrv] = useState<{ pacote: string | null; visto: boolean }>({ pacote: null, visto: false })
+  useEffect(() => {
+    const ler = () => { lerServidor().then(setSrv) }
+    ler(); const t = setInterval(ler, 5 * 60_000)
+    return () => clearInterval(t)
+  }, [])
   const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings'>('home')
   const [resumeDraftId, setResumeDraftId] = useState<string | undefined>(undefined)
   const [leadPrefill, setLeadPrefill] = useState<any>(undefined)   // dados da marcação rápida + modo
@@ -359,9 +367,8 @@ function Shell() {
   const [ppiReturnTo, setPpiReturnTo] = useState<'list' | 'ppi-list'>('list')
   const [osReturnTo, setOsReturnTo] = useState<'list' | 'authorizations' | 'detail' | 'qcqueue' | 'gestao' | 'home'>('list')
   const [ledgerEdit, setLedgerEdit] = useState<any>(undefined)   // lançamento aberto a partir do painel
-  const [ledgerCar, setLedgerCar] = useState<any>(undefined)     // carro pré-escolhido (vindo da OS)
   const [ledgerAnual, setLedgerAnual] = useState(false)          // Lançar aberto para uma conta anual (vindo dos custos fixos)
-  const [ledgerBack, setLedgerBack] = useState<'home' | 'gestao' | 'os'>('home')
+  const [ledgerBack, setLedgerBack] = useState<'home' | 'gestao'>('home')
   const [signId, setSignId] = useState<string | undefined>(undefined)
   const [completeId, setCompleteId] = useState<string | undefined>(undefined)
   const [bookingCount, setBookingCount] = useState(0)
@@ -476,7 +483,7 @@ function Shell() {
   // abre-se no mesmo sítio. Entrar pelo menu começa de novo no Resumo do mês que corre.
   const contasVista = useRef<{ mes?: string; aba?: string; vista?: string }>({})
   const go = (v: string) => {
-    if (v === 'lancar') { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('home') }
+    if (v === 'lancar') { setLedgerEdit(undefined); setLedgerAnual(false); setLedgerBack('home') }
     if (v === 'gestao') contasVista.current = {}
     setView(v as any); setNavOpen(false); window.scrollTo(0, 0)
   }
@@ -540,11 +547,12 @@ function Shell() {
 
         <div className="sidebar-foot">
           <div className="sidebar-ver" title="Versão desta aplicação"><strong>{__APP_PACKAGE__}</strong> · {__APP_VERSION__}</div>
+          {srv.visto && <div className={`sidebar-ver srv ${servidorParaTras(srv) ? 'atras' : ''}`} title="Versão do servidor">servidor: {srv.pacote || 'anterior ao v125'}</div>}
           <div className="sidebar-user">
             <div className="sidebar-user-info">
               <div className="sidebar-user-name">{user?.name}</div>
               {!online && <span className="offline-pill">Offline{pending > 0 ? ` · ${pending}` : ''}</span>}
-              {online && pending > 0 && <button className="sync-pill" onClick={() => setView('queue')} title="Ver o que está por sincronizar">A sincronizar {pending}…</button>}
+              {online && pending > 0 && <button className="sync-pill" onClick={() => { setView('queue'); setNavOpen(false); window.scrollTo(0, 0) }} title="Ver o que está por sincronizar">A sincronizar {pending}…</button>}
             </div>
             <button className="btn-ghost btn-sm" onClick={logout} title="Sair" aria-label="Sair"><i className="ti ti-logout" aria-hidden="true"></i></button>
           </div>
@@ -582,6 +590,10 @@ function Shell() {
 
       {view === 'home' && (
         <Hoje data={today} nome={user?.name?.split(' ')[0] || ''} oficina={tenant?.name || ''}
+          aviso={servidorParaTras(srv) && canDo('pricing:manage') ? (
+            <div className="banner err srv-atras" role="status"><i className="ti ti-cloud-off" aria-hidden="true"></i>
+              <span><strong>O servidor ainda não foi actualizado.</strong> Esta aplicação é a {__APP_PACKAGE__} e o servidor está {srv.pacote ? `na ${srv.pacote}` : 'numa versão anterior'}. O que é novo pode falhar até ele actualizar: vê no Railway se o último deploy ficou activo.</span></div>
+          ) : null}
           onOpenCar={(id: string) => { setOsId(id); setOsReturnTo('home'); setView('os') }}
           onList={(f: any) => { setListFilter(f); setView('list') }}
           onGo={go} onReload={loadToday} />
@@ -611,27 +623,26 @@ function Shell() {
       {view === 'bookings' && <Bookings onResume={(id: string) => { setLeadPrefill(undefined); setResumeDraftId(id); setView('reception') }}
         onStart={(lead: any, mode: string) => { setResumeDraftId(undefined); setLeadPrefill({ ...lead, mode }); setView('reception') }} />}
       {view === 'os' && osId && <OrderService joId={osId} onBack={() => setView(osReturnTo)} myId={user?.id || ''} isOwner={isOwner}
-        onLancarGasto={(car: any) => { setLedgerEdit(undefined); setLedgerCar(car); setLedgerAnual(false); setLedgerBack('os'); setView('lancar') }}
-        onEditGasto={(e: any) => { setLedgerEdit(e); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('os'); setView('lancar') }} onOpenEntry={(id: string) => { setDetailId(id); setView('detail') }} />}
+        onOpenEntry={(id: string) => { setDetailId(id); setView('detail') }} />}
       {view === 'authorizations' && <Authorizations onBack={() => setView('home')} onOpen={(id: string) => { setOsId(id); setOsReturnTo('authorizations'); setView('os') }} />}
       {view === 'sign' && signId && <CompleteSignature joId={signId} onBack={() => setView('list')} onDone={() => { setSignId(undefined); setView('list') }} />}
       {view === 'complete' && completeId && <CompleteEntry joId={completeId} onBack={() => setView('list')} onDone={() => { setCompleteId(undefined); setView('list') }} />}
-      {view === 'queue' && <SyncQueue onBack={() => setView('home')} />}
+      {view === 'queue' && <SyncQueue onBack={() => setView('home')} srv={srv} />}
       {view === 'servicetypes' && <ServiceTypes onBack={() => setView('home')} />}
       {view === 'password' && <ChangePassword onBack={() => setView('home')} />}
       {view === 'gestao' && canDo('pricing:manage') && <ContasMes
         vista0={contasVista.current} onVista={(v: any) => { contasVista.current = v }}
-        onLancar={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
-        onLancarAnual={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(true); setLedgerBack('gestao'); setView('lancar') }}
+        onLancar={() => { setLedgerEdit(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
+        onLancarAnual={() => { setLedgerEdit(undefined); setLedgerAnual(true); setLedgerBack('gestao'); setView('lancar') }}
         onExtractos={() => go('extractos')} onSalarios={() => go('salarios')}
-        onEdit={(e: any) => { setLedgerEdit(e); setLedgerCar(undefined); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
+        onEdit={(e: any) => { setLedgerEdit(e); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
         onOpenOS={(id: string) => { setOsId(id); setOsReturnTo('gestao'); setView('os') }} />}
       {view === 'extractos' && canDo('pricing:manage') && <Extractos />}
       {view === 'ano' && canDo('pricing:manage') && <SaudeAno onContas={() => go('gestao')} />}
       {view === 'salarios' && canDo('pricing:manage') && <Salarios onContas={() => go('gestao')} />}
-      {view === 'lancar' && <Lancar editEntry={ledgerEdit} carro={ledgerCar} anual={ledgerAnual} backLabel={ledgerBack === 'os' ? 'Carro' : ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
-        onBack={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setView(ledgerBack) }}
-        onEditDone={() => { setLedgerEdit(undefined); setLedgerCar(undefined); setLedgerAnual(false); setView(ledgerBack) }} />}
+      {view === 'lancar' && <Lancar editEntry={ledgerEdit} anual={ledgerAnual} backLabel={ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
+        onBack={() => { setLedgerEdit(undefined); setLedgerAnual(false); setView(ledgerBack) }}
+        onEditDone={() => { setLedgerEdit(undefined); setLedgerAnual(false); setView(ledgerBack) }} />}
       {view === 'errorlogs' && <ErrorLogs onBack={() => setView('home')} />}
       {view === 'team' && isOwner && <Equipa />}
       {view === 'settings' && canDo('config:manage') && <Definicoes />}
@@ -775,6 +786,33 @@ const compressImage = (blob: Blob, maxSide = 2000, quality = 0.88): Promise<Blob
   })
 
 // ── Validações refinadas (premium: ajudam, não bloqueiam à toa) ──
+// ── O que o servidor não aceitou numa entrada (v125) ─────────
+// O servidor a partir do v125 diz os campos em `fields` e escreve o motivo por extenso; um anterior manda só
+// «Dados incompletos» e os campos dentro de `details`. Lê-se dos dois, para a pessoa saber sempre o que é.
+const camposRecusados = (e: any): string[] | null =>
+  Array.isArray(e?.data?.fields) ? e.data.fields
+    : e?.data?.details?.fieldErrors ? Object.keys(e.data.details.fieldErrors) : null
+const NOME_DO_CAMPO: Record<string, string> = {
+  customer: 'o cliente (nome e telemóvel)', vehicle: 'a viatura (matrícula, ano)', kmEntry: 'os quilómetros (um número inteiro, sem pontos nem vírgulas)',
+  entryPendingReason: 'o motivo de o km ficar por registar', fuelLevel: 'o combustível', declaredValuables: 'os objectos declarados pelo cliente',
+  checklist: 'os itens entregues', systemsCheck: 'a verificação de sistemas', docsStatus: 'os documentos do carro', damageZones: 'os danos',
+  intentions: 'o que o cliente relatou', services: 'os serviços escolhidos', clientPresence: 'se o cliente espera ou deixa o carro',
+  wantsOldParts: 'as peças antigas', batteryReference: 'a referência da bateria', bookingDate: 'a data da marcação', businessUnitId: 'a unidade da oficina',
+}
+const textoDaRecusa = (e: any, payload?: any): string => {
+  const msg = String(e?.message || '').trim(), campos = camposRecusados(e)
+  if (/^Dados incompletos\s*$/.test(msg) && campos?.length) {
+    // Um servidor anterior ao v125 não aceita um serviço sugerido (vai sem tipo): diz-se como dar a volta.
+    const sugeridos = campos.includes('services') ? (payload?.services || []).filter((x: any) => !x?.serviceTypeId).map((x: any) => x?.typeName).filter(Boolean) : []
+    return `Dados incompletos: ${campos.map(c => NOME_DO_CAMPO[c] || c).join('; ')}.`
+      + (sugeridos.length ? ` Desmarca ${sugeridos.length === 1 ? 'o serviço sugerido' : 'os serviços sugeridos'} (${sugeridos.join(', ')}) e acrescenta-${sugeridos.length === 1 ? 'o' : 'os'} depois, já no carro.` : '')
+  }
+  return msg || 'O servidor não aceitou esta entrada.'
+}
+
+// Só dígitos: num campo «número» o telemóvel deixava escrever «129.500», que o programa lia como 129,5 —
+// e o servidor recusava a entrada inteira por os quilómetros não serem um número inteiro (v125).
+const soDigitos = (v: string, max = 9) => String(v || '').replace(/[^0-9]/g, '').slice(0, max)
 const V = {
   // Telemóvel internacional: aceita qualquer país. Só exige dígitos suficientes.
   // (7 a 15 dígitos — norma E.164 — com + / espaços / hífens / parênteses opcionais)
@@ -784,7 +822,9 @@ const V = {
   },
   // Matrícula: aceita qualquer formato do mundo. Só exige um mínimo.
   plate: (v: string) => v.trim().replace(/\s/g, '').length >= 3,
-  email: (v: string) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),
+  // A mesma regra do servidor (v125): com uma mais larga aqui, um email como «joão@gmail.com» ou «ana@gmail.c»
+  // passava no assistente e fazia o servidor recusar a entrada inteira.
+  email: (v: string) => { const t = v.trim(); return t === '' || /^(?!\.)(?!.*\.\.)([A-Z0-9_'+\-\.]*)[A-Z0-9_+-]@([A-Z0-9][A-Z0-9\-]*\.)+[A-Z]{2,}$/i.test(t) },
   year: (v: string) => { const y = Number(v); return !v || (y >= 1950 && y <= new Date().getFullYear() + 1) },
   km: (v: string) => { const k = Number(v); return k >= 0 && k < 2_000_000 },
 }
@@ -801,7 +841,12 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const [entryMode, setEntryMode] = useState<'quick' | 'full' | null>(null)
   const quick = entryMode === 'quick'
   const STEPS = quick ? [0, 1, 2, 6] : [0, 1, 2, 3, 4, 5, 6]
-  const goNext = () => { const i = STEPS.indexOf(step); if (i < STEPS.length - 1) setStep(STEPS[i + 1]) }
+  const goNext = () => {
+    // (v125) O que ficou escrito no campo do relato sem tocar em «+» entra na mesma: desde que o relato é
+    // opcional (v123), perdia-se sem aviso ao avançar.
+    if (step === 2 && intentInput.trim()) addIntention(intentInput)
+    const i = STEPS.indexOf(step); if (i < STEPS.length - 1) setStep(STEPS[i + 1])
+  }
   const goBack = () => { const i = STEPS.indexOf(step); if (i > 0) setStep(STEPS[i - 1]) }
   const [units, setUnits] = useState<any[]>([])
   const [terms, setTerms] = useState<any>(null)
@@ -828,6 +873,8 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const [isNonRunner, setIsNonRunner] = useState(false)                     // entrou sem funcionar
   const [entryPending, setEntryPending] = useState(false)                   // KM e painel ficam para depois
   const [erroFinal, setErroFinal] = useState<{ joId: string; numero: string; msg: string } | null>(null)
+  // (v125) o servidor não aceitou os dados desta entrada (não foi a rede): o que disse, e a entrada tal como foi enviada
+  const [recusa, setRecusa] = useState<{ msg: string; campos: string[] | null; payload: any } | null>(null)
   const [pendingReason, setPendingReason] = useState('')                    // porquê — escrito à mão, de propósito
   const [nonRunnerTerms, setNonRunnerTerms] = useState<any>(null)           // texto dos T&C do non-runner
   const [nonRunnerAccepted, setNonRunnerAccepted] = useState(false)
@@ -847,7 +894,9 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const obrigaCompleta = !dono && chosenServices.length > 0 && chosenServices.some(x => !x.allowsQuickEntry)
   // Serviços directos (v123): se o carro vem só para serviços que não passam pelo diagnóstico, vai da entrada
   // direito ao orçamento. Vê-se pelo catálogo, para valer também num rascunho retomado.
-  const todosDirectos = chosenServices.length > 0 && chosenServices.every(x => !!serviceTypes.find(t => t.id === x.serviceTypeId)?.skips_diagnosis)
+  // um serviço sugerido que fica assinalado entra no carro sem tipo: com ele, o carro já passa pelo diagnóstico (v125)
+  const temSugeridoAceite = chosenServices.some(cs => (accompSug[cs.serviceTypeId] || []).some((it: any) => it.kind === 'service' && accompOn[`${cs.serviceTypeId}:${it.label}`]))
+  const todosDirectos = chosenServices.length > 0 && !temSugeridoAceite && chosenServices.every(x => !!serviceTypes.find(t => t.id === x.serviceTypeId)?.skips_diagnosis)
   // Se os serviços obrigam a completa, fixa o modo em 'full'. Se a escolha
   // deixa de fazer sentido (sem serviços), limpa para reescolher.
   useEffect(() => {
@@ -889,7 +938,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)  // barra de envio
   const [compsize, setCompsize] = useState<{ before: number; after: number } | null>(null)  // diagnóstico de compressão
-  const [result, setResult] = useState<{ number: string; offline: boolean; joId?: string; draft?: boolean; hasPpi?: boolean } | null>(null)
+  const [result, setResult] = useState<{ number: string; offline: boolean; joId?: string; draft?: boolean; hasPpi?: boolean; recusada?: string; erroDoServidor?: string } | null>(null)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const pendingZone = useRef<string>('')
@@ -973,15 +1022,24 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
   // Guardar rascunho (precisa de cliente + viatura)
   const canSaveDraft = (!!existingCust || (newCust && custName.trim().length >= 2 && V.phone(custPhone)))
     && (!!existingVeh || V.plate(plate))
+  // A unidade da oficina carrega-se ao abrir o assistente. Se esse pedido falhou (rede fraca), volta a pedir-se na
+  // hora de enviar; se ainda assim não vier, vai sem ela e o servidor resolve quando a oficina só tem uma (v125).
+  // Antes seguia vazia e o servidor recusava a entrada inteira.
+  const unidadeActual = async (): Promise<string | undefined> => {
+    if (unitId) return unitId
+    try { const r = await api('/api/v1/business-units'); const u = r.data?.[0]?.id; if (u) { setUnits(r.data); setUnitId(u); return u } } catch {}
+    return undefined
+  }
+
   const saveDraft = async () => {
     setSavingDraft(true)
     const payload: any = {
       draftId: draftId || undefined,
-      businessUnitId: unitId,
-      customer: existingCust ? { id: existingCust.id } : { fullName: custName, phone: custPhone, email: custEmail || undefined },
+      businessUnitId: await unidadeActual(),
+      customer: existingCust ? { id: existingCust.id } : { fullName: custName, phone: custPhone, email: custEmail.trim() || undefined },
       vehicle: existingVeh ? { id: existingVeh.id, plate: existingVeh.plate }
-        : { plate: plate.toUpperCase(), brand, model, year: vyear ? Number(vyear) : undefined, vin: vin.trim() || undefined },
-      kmEntry: km ? Number(km) : undefined, fuelLevel: fuel,
+        : { plate: plate.toUpperCase(), brand, model, year: vyear ? parseInt(vyear, 10) : undefined, vin: vin.trim() || undefined },
+      kmEntry: km ? parseInt(km, 10) : undefined, fuelLevel: fuel,
       declaredValuables: valuables || undefined,
       checklist, damageZones: damages.map(d => ({ id: d.id, area: d.area, note: d.note })),
       batteryReference: batteryRef || undefined, systemsCheck,
@@ -990,7 +1048,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       clientPresence: presence || undefined,
       entryType: quick ? 'quick' : 'full',
       entryPendingReason: entryPending ? pendingReason.trim() : undefined,
-      intentions,      // só o que o cliente disse: o nome do serviço já não entra aqui (virava queixa no diagnóstico) (v123)
+      intentions: relatosActuais(),      // só o que o cliente disse: o nome do serviço já não entra aqui (virava queixa no diagnóstico) (v123)
       services: expandirServicos(), serviceDescription: svcDesc || undefined,
       bookingDate: bookingDate || undefined,
     }
@@ -1125,6 +1183,8 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
     return [...base, ...extraServicos]
   }
 
+  // O relato como vai para o servidor: o que foi acrescentado, mais o que ainda estiver escrito no campo (v125).
+  const relatosActuais = () => { const p = intentInput.trim(); return p && !intentions.includes(p) ? [...intentions, p] : intentions }
   const removeIntention = (v: string) => setIntentions(xs => xs.filter(x => x !== v))
   const addIntention = (v: string) => {
     const t = v.trim()
@@ -1190,16 +1250,35 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
     }
   }
 
+  // Guarda a entrada neste aparelho, com as fotos. recusa: quando foi o servidor a não aceitar os dados.
+  const guardarNoAparelho = async (payload: any, recusa?: { erro: string; campos?: string[] | null }, erroDoServidor?: string) => {
+    const offlineId = await offline.enqueueReception(payload, recusa)
+    // As fotos guardam-se já reduzidas, como no envio directo (v125): iam inteiras, e 14 fotos do telemóvel são
+    // dezenas de megas para subir depois em dados móveis.
+    for (const z of ALL_ZONES)
+      if (photos[z.key]) await offline.savePhotoBlob(offlineId, z.key, await compressImage(photos[z.key]), { isRequired: true, latitude: gps?.lat, longitude: gps?.lng })
+    for (const d of damages)
+      if (d.photo) await offline.savePhotoBlob(offlineId, `damage-${d.id}`, await compressImage(d.photo), {})
+    if (idDoc) await offline.savePhotoBlob(offlineId, 'id-document', await compressImage(idDoc), {})
+    setProgress(null)
+    setResult(recusa ? { number: 'Guardada, mas não subiu', offline: true, recusada: recusa.erro }
+      : erroDoServidor ? { number: 'Guardada neste aparelho', offline: true, erroDoServidor }
+      : { number: 'Pendente (offline)', offline: true })
+  }
+
   const submit = async () => {
     setBusy(true)
-    const payload: any = {
+    let payload: any = {
+      // Um identificador desta entrada, igual no envio directo e na fila do aparelho: se o servidor a criar e a
+      // resposta se perder pelo caminho, a tentativa seguinte recebe o mesmo carro em vez de criar outro (v125).
+      offlineId: crypto.randomUUID(),
       draftId: draftId || undefined,
-      businessUnitId: unitId, source: 'walkin',
+      businessUnitId: await unidadeActual(), source: 'walkin',
       customer: existingCust ? { id: existingCust.id }
-        : { fullName: custName, phone: custPhone, email: custEmail || undefined },
+        : { fullName: custName, phone: custPhone, email: custEmail.trim() || undefined },
       vehicle: existingVeh ? { id: existingVeh.id, plate: existingVeh.plate }
-        : { plate: plate.toUpperCase(), brand, model, year: vyear ? Number(vyear) : undefined, vin: vin.trim() || undefined },
-      kmEntry: km ? Number(km) : undefined, fuelLevel: fuel,
+        : { plate: plate.toUpperCase(), brand, model, year: vyear ? parseInt(vyear, 10) : undefined, vin: vin.trim() || undefined },
+      kmEntry: km ? parseInt(km, 10) : undefined, fuelLevel: fuel,
       declaredValuables: valuables || 'Nenhum objecto declarado',
       checklist,
       damageZones: damages.map(d => ({ id: d.id, area: d.area, note: d.note })),
@@ -1209,7 +1288,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
       clientPresence: presence || undefined,
       entryType: quick ? 'quick' : 'full',
       entryPendingReason: entryPending ? pendingReason.trim() : undefined,
-      intentions,      // só o que o cliente disse: o nome do serviço já não entra aqui (virava queixa no diagnóstico) (v123)
+      intentions: relatosActuais(),      // só o que o cliente disse: o nome do serviço já não entra aqui (virava queixa no diagnóstico) (v123)
       services: expandirServicos(), serviceDescription: svcDesc || undefined,
       bookingDate: bookingDate || undefined,
       termsVersion: terms?.version || '1.0',
@@ -1224,7 +1303,17 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
     let joCriada: any = null
     try {
       if (!navigator.onLine) throw new Error('OFFLINE')
-      const jo = await api('/api/v1/receptions', { method: 'POST', body: JSON.stringify(payload) })
+      let jo: any
+      try { jo = await api('/api/v1/receptions', { method: 'POST', body: JSON.stringify(payload) }) }
+      catch (e1: any) {
+        // (v125) Um servidor anterior ao v123 exige o relato do cliente, que esta aplicação deixa em branco quando
+        // o carro vem só para um serviço. Acontece enquanto o servidor não actualiza (o frontend e o backend
+        // sobem em sítios diferentes). Repete-se uma vez com o nome dos serviços no lugar do relato, como antes.
+        if (e1?.status === 400 && semRelato(payload) && recusaPorRelato(camposRecusados(e1), e1?.message)) {
+          payload = comRelatoDosServicos(payload)
+          jo = await api('/api/v1/receptions', { method: 'POST', body: JSON.stringify(payload) })
+        } else throw e1
+      }
       joCriada = jo                       // a partir daqui já existe no servidor
       let done = 0
       let totalBefore = 0, totalAfter = 0
@@ -1276,14 +1365,17 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
         })
         return
       }
-      const offlineId = await offline.enqueueReception(payload)
-      for (const z of allReq)
-        if (photos[z.key]) await offline.savePhotoBlob(offlineId, z.key, photos[z.key], { isRequired: true, latitude: gps?.lat, longitude: gps?.lng })
-      for (const d of damages)
-        if (d.photo) await offline.savePhotoBlob(offlineId, `damage-${d.id}`, d.photo, {})
-      if (idDoc) await offline.savePhotoBlob(offlineId, 'id-document', idDoc, {})
-      setProgress(null)
-      setResult({ number: 'Pendente (offline)', offline: true })
+      // (v125) Recusada pelo servidor não é o mesmo que sem rede. Antes ia tudo para a fila como «offline»: a pessoa
+      // ficava a pensar que a entrada subia sozinha, e ela nunca subia. Agora diz-se o que o servidor não aceitou,
+      // para se corrigir ali mesmo; quem não conseguir corrigir pode guardá-la no aparelho, com o motivo.
+      if (eRecusa(e?.status)) {
+        setProgress(null)
+        setRecusa({ msg: textoDaRecusa(e, payload), campos: camposRecusados(e), payload })
+        return
+      }
+      // Sem resposta nenhuma = sem rede. Com resposta de erro (500, 502…) o servidor está lá mas falhou: guarda-se
+      // na mesma e a aplicação volta a tentar, mas não se diz que foi falta de rede.
+      await guardarNoAparelho(payload, undefined, e?.status ? `${e?.message && e.message !== 'Erro' ? e.message : 'erro'} (${e.status})` : undefined)
     } finally { setBusy(false) }
   }
 
@@ -1325,13 +1417,48 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
     </main>
   )
 
+  if (recusa && !result) {
+    // a que passo voltar para corrigir o primeiro campo que o servidor apontou
+    const PASSO_DO_CAMPO: Record<string, number> = { customer: 0, vehicle: 1, services: 2, intentions: 2, clientPresence: 2, entryType: 2, bookingDate: 2,
+      kmEntry: quick ? 2 : 3, entryPendingReason: 3, fuelLevel: 3, declaredValuables: 3, checklist: 3, systemsCheck: 3, docsStatus: 3, wantsOldParts: 3,
+      damageZones: 4, batteryReference: 5 }
+    const alvo = (recusa.campos || []).map(c => PASSO_DO_CAMPO[c]).find(x => x != null && STEPS.includes(x))
+    return (
+      <main className="reception">
+        <div className="success-box recusa-box">
+          <div className="success-ic" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+            <i className="ti ti-alert-triangle" aria-hidden="true"></i>
+          </div>
+          <div className="success-number">A entrada não subiu</div>
+          <p><strong>O servidor não aceitou os dados.</strong> Não é falta de rede.</p>
+          <p className="recusa-motivo" style={{ marginTop: 8 }}>{recusa.msg}</p>
+          <p style={{ marginTop: 8 }}>Nada se perdeu: os dados e as fotos continuam aqui. Volta atrás, corrige e conclui outra vez.</p>
+          <div className="success-actions">
+            <button className="btn-primary recusa-corrigir" style={{ justifyContent: 'center' }} disabled={busy}
+              onClick={() => { setRecusa(null); if (alvo != null) setStep(alvo) }}>
+              <i className="ti ti-arrow-back-up" aria-hidden="true"></i> Voltar e corrigir
+            </button>
+            <button className="btn-ghost recusa-guardar" style={{ justifyContent: 'center' }} disabled={busy}
+              onClick={async () => { setBusy(true); try { await guardarNoAparelho(recusa.payload, { erro: recusa.msg, campos: recusa.campos }) } finally { setBusy(false) } }}>
+              Não consigo corrigir: guardar neste aparelho
+            </button>
+          </div>
+        </div>
+      </main>
+    )
+  }
+
   if (result) return (
     <main className="reception">
-      <div className="success-box">
-        <div className="success-ic"><i className={`ti ${result.draft ? 'ti-device-floppy' : 'ti-check'}`} aria-hidden="true"></i></div>
+      <div className={`success-box ${result.recusada || result.erroDoServidor ? 'nao-subiu' : ''}`}>
+        <div className="success-ic" style={result.recusada ? { background: 'var(--danger-bg)', color: 'var(--danger)' } : result.erroDoServidor ? { background: '#FEF9E7', color: '#B45309' } : undefined}><i className={`ti ${result.recusada ? 'ti-alert-triangle' : result.erroDoServidor ? 'ti-cloud-off' : result.draft ? 'ti-device-floppy' : 'ti-check'}`} aria-hidden="true"></i></div>
         <div className="success-number">{result.number}</div>
         <p>{result.draft
           ? 'Rascunho guardado. Podes continuar este lançamento mais tarde a partir da lista de recepções.'
+          : result.recusada
+          ? `Ficou guardada neste aparelho, com as fotos, mas o servidor não a aceitou: ${result.recusada} Não vai subir sozinha. Avisa o dono; está em «A sincronizar», no menu.`
+          : result.erroDoServidor
+          ? `O servidor respondeu com um erro: ${result.erroDoServidor}. A entrada e as fotos ficaram guardadas neste aparelho e a aplicação volta a tentar sozinha. Vê em «A sincronizar», no menu.`
           : result.offline
           ? 'Recepção guardada no tablet. Sincroniza automaticamente quando houver internet.'
           : 'Ordem de trabalho criada, fotos carregadas e documento assinado arquivado.'}</p>
@@ -1509,7 +1636,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
                 <div><label className="fl">Modelo</label><input value={model} onChange={e => setModel(e.target.value)} placeholder="ex: Impreza" /></div>
               </div>
               <div style={{ marginTop: 14, maxWidth: 160 }}><label className="fl">Ano (opcional)</label>
-                <input type="number" value={vyear} onChange={e => setVyear(e.target.value)} placeholder="2020" />
+                <input inputMode="numeric" pattern="[0-9]*" aria-label="Ano da viatura" value={vyear} onChange={e => setVyear(soDigitos(e.target.value, 4))} placeholder="2020" />
                 {!V.year(vyear) && <div className="field-warn">Ano inválido.</div>}</div>
               <div style={{ marginTop: 14 }}><label className="fl">VIN / Nº de chassi (opcional)</label>
                 <input value={vin} onChange={e => setVin(e.target.value.toUpperCase())} placeholder="Ex: WVWZZZ1KZ8W123456" maxLength={20} />
@@ -1625,7 +1752,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
           {quick && (
             <>
               <label className="fl" style={{ marginTop: 18 }}>Quilómetros à entrada <span className="req">*</span></label>
-              <input type="number" inputMode="numeric" value={km} onChange={e => setKm(e.target.value)} placeholder="ex: 87340" />
+              <input inputMode="numeric" pattern="[0-9]*" aria-label="Quilómetros actuais" value={km} onChange={e => setKm(soDigitos(e.target.value))} placeholder="ex: 87340" />
               {km.length > 0 && !V.km(km) && <div className="field-warn">Km inválidos.</div>}
             </>
           )}
@@ -1681,7 +1808,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
           <p className="lead">Quilometragem, combustível e o que vem com o carro.</p>
           <div className="grid2">
             <div><label className="fl">Km actuais {!entryPending && <span className="req">*</span>}</label>
-              <input type="number" inputMode="numeric" value={km} onChange={e => setKm(e.target.value)}
+              <input inputMode="numeric" pattern="[0-9]*" aria-label="Quilómetros actuais" value={km} onChange={e => setKm(soDigitos(e.target.value))}
                 placeholder="ex: 87340" disabled={entryPending} /></div>
             <div><label className="fl">Combustível — {Math.round(fuel / 8 * 100)}%</label>
               <div className="fuel-segs">
@@ -1915,7 +2042,8 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
           <div className="review-block">
             <div className="review-block-title">O que pediu</div>
             <div className="review-chips">
-              {chosenServices.map(cs => <span key={cs.serviceTypeId} className="review-chip">{cs.typeName}</span>)}
+              {/* tudo o que vai ficar no carro: os serviços escolhidos e os sugeridos que ficaram assinalados (v125) */}
+              {expandirServicos().map((sv, i) => <span key={`${sv.typeName}-${i}`} className="review-chip">{sv.typeName}</span>)}
               {intentions.map(it => <span key={it} className="review-chip">{it}</span>)}
             </div>
           </div>
@@ -2848,7 +2976,7 @@ function CompleteEntry({ joId, onBack, onDone }: { joId: string; onBack: () => v
         await uploadPhoto(joId, zone, blob, { isRequired: true })
       }
       await api(`/api/v1/receptions/${joId}/complete-entry`, {
-        method: 'POST', body: JSON.stringify({ kmEntry: km ? Number(km) : undefined }),
+        method: 'POST', body: JSON.stringify({ kmEntry: km ? parseInt(km, 10) : undefined }),
       })
       onDone()
     } catch (e: any) { setErr(e?.message || 'Não foi possível completar.') }
@@ -2885,7 +3013,7 @@ function CompleteEntry({ joId, onBack, onDone }: { joId: string; onBack: () => v
       ) : (
         <>
           <label className="fl" style={{ marginTop: 16 }}>Km actuais <span className="req">*</span></label>
-          <input type="number" inputMode="numeric" value={km} onChange={e => setKm(e.target.value)} placeholder="ex: 87340" />
+          <input inputMode="numeric" pattern="[0-9]*" aria-label="Quilómetros actuais" value={km} onChange={e => setKm(soDigitos(e.target.value))} placeholder="ex: 87340" />
           {km.length > 0 && !V.km(km) && <div className="field-warn">Km inválidos.</div>}
         </>
       )}
@@ -4250,20 +4378,23 @@ function PPICircuit({ joId, onBack }: { joId: string; onBack: () => void }) {
 }
 
 
-function SyncQueue({ onBack }: { onBack: () => void }) {
+function SyncQueue({ onBack, srv }: { onBack: () => void; srv?: { pacote: string | null; visto: boolean } }) {
   const [items, setItems] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [kmEd, setKmEd] = useState<Record<string, string>>({})      // quilómetros a corrigir, por entrada
   const load = () => offline.listQueue().then(setItems)
   useEffect(() => { load() }, [])
 
   const forcar = async () => {
     setBusy(true); setMsg(null)
     try {
-      const r = await offline.syncAll()
-      setMsg(r.ok > 0 ? `${r.ok} enviada(s).` : r.failed > 0 ? 'Continua a falhar — ver o erro abaixo.' : 'Nada para enviar.')
+      await lerServidor()
+      const r = await offline.syncAll({ manual: true })
+      setMsg(r.failed > 0 ? { kind: 'err', text: `${r.ok > 0 ? `${r.ok} enviada(s). ` : ''}O servidor continua a não aceitar ${r.failed === 1 ? 'uma entrada' : `${r.failed} entradas`}: o motivo está escrito em cada uma.` }
+        : r.ok > 0 ? { kind: 'ok', text: `${r.ok} enviada(s).` } : { kind: 'ok', text: 'Nada para enviar.' })
       await load()
-    } catch (e: any) { setMsg(e?.message || 'Não foi possível sincronizar.') }
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível sincronizar.' }) }
     finally { setBusy(false) }
   }
 
@@ -4272,6 +4403,14 @@ function SyncQueue({ onBack }: { onBack: () => void }) {
     await offline.discardQueued(offlineId)
     await load()
   }
+  const corrigirKm = async (offlineId: string) => {
+    const n = parseInt(kmEd[offlineId] || '', 10)
+    if (!(n >= 0)) return
+    await offline.fixKm(offlineId, n)
+    setKmEd(k => ({ ...k, [offlineId]: '' }))
+    await forcar()
+  }
+  const atras = !!srv && servidorParaTras(srv)
 
   return (
     <main className="reception">
@@ -4287,17 +4426,21 @@ function SyncQueue({ onBack }: { onBack: () => void }) {
       ) : (
         <>
           <p className="hint" style={{ marginBottom: 14 }}>
-            Estas entradas ainda não subiram ao servidor. Estão guardadas neste aparelho.
-            Tenta enviar; se uma falhar sempre por erro irrecuperável, podes descartá-la.
+            Estas entradas ainda não subiram ao servidor. Estão guardadas neste aparelho, com as fotos.
+            Em cada uma está escrito porque não subiu.
           </p>
-          {msg && <div className="banner ok" style={{ marginBottom: 14 }}><i className="ti ti-info-circle" aria-hidden="true"></i><span>{msg}</span></div>}
+          {atras && (
+            <div className="banner err queue-srv" style={{ marginBottom: 14 }}><i className="ti ti-cloud-off" aria-hidden="true"></i>
+              <span>O servidor está numa versão anterior à desta aplicação ({srv?.pacote || 'anterior ao v125'}; a aplicação é a {__APP_PACKAGE__}). Até ele actualizar, pode recusar entradas feitas com o que é novo. Quando actualizar, a aplicação volta a tentar sozinha.</span></div>
+          )}
+          {msg && <div className={`banner ${msg.kind}`} style={{ marginBottom: 14 }}><i className={`ti ${msg.kind === 'err' ? 'ti-alert-circle' : 'ti-info-circle'}`} aria-hidden="true"></i><span>{msg.text}</span></div>}
           <button className="btn-primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }} disabled={busy} onClick={forcar}>
             {busy ? 'A enviar…' : <>Tentar enviar tudo agora <i className="ti ti-cloud-upload" aria-hidden="true"></i></>}
           </button>
 
           <div className="queue-list">
             {items.map(it => (
-              <div key={it.offlineId} className="queue-card">
+              <div key={it.offlineId} className={`queue-card ${it.refused ? 'recusada' : ''}`}>
                 <div className="queue-main">
                   <div className="queue-title">{it.cliente} · {it.matricula}</div>
                   <div className="queue-sub">
@@ -4306,8 +4449,19 @@ function SyncQueue({ onBack }: { onBack: () => void }) {
                     {it.attempts > 0 ? ` · ${it.attempts} tentativa(s)` : ''}
                   </div>
                   {it.lastError && <div className="queue-err"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {it.lastError}</div>}
+                  {it.refused && <div className="queue-nota">O servidor recebeu esta entrada e não aceitou os dados. Não é falta de rede, por isso deixou de ser tentada sozinha.</div>}
+                  {it.refused && (it.fields || []).includes('kmEntry') && (
+                    <div className="queue-km">
+                      <label className="fl" htmlFor={`fila-km-${it.offlineId}`}>Quilómetros certos{it.kmEntry != null ? ` (está ${String(it.kmEntry).replace('.', ',')})` : ''}</label>
+                      <div className="queue-km-linha">
+                        <input id={`fila-km-${it.offlineId}`} inputMode="numeric" pattern="[0-9]*" value={kmEd[it.offlineId] || ''} placeholder="ex: 87340"
+                          onChange={e => setKmEd(k => ({ ...k, [it.offlineId]: soDigitos(e.target.value) }))} />
+                        <button className="btn-primary btn-sm" disabled={busy || !(kmEd[it.offlineId] || '').length} onClick={() => corrigirKm(it.offlineId)}>Corrigir e enviar</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <button className="btn-ghost btn-sm danger" onClick={() => descartar(it.offlineId)} title="Descartar">
+                <button className="btn-ghost btn-sm danger" onClick={() => descartar(it.offlineId)} title="Descartar" aria-label="Descartar esta entrada">
                   <i className="ti ti-trash" aria-hidden="true"></i>
                 </button>
               </div>
@@ -5310,17 +5464,9 @@ function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete }: { sv
   const [motivo, setMotivo] = useState('')
   const [outOpen, setOutOpen] = useState(false)
   const [suppliers, setSuppliers] = useState<any[]>([])
-  const [supplierPrices, setSupplierPrices] = useState<any[]>([])
-  useEffect(() => {
-    if (svc.supplier_id) {
-      api(`/api/v1/suppliers/${svc.supplier_id}/prices`).then(r => setSupplierPrices(r.prices || [])).catch(() => setSupplierPrices([]))
-    } else setSupplierPrices([])
-  }, [svc.supplier_id])
   const [showWorkers, setShowWorkers] = useState(false)
-  const podeFinance = useSession(s => s.can)('finance:read')
   const podePreco = useSession(s => s.can)('pricing:manage')
   const podeGerir = useSession(s => s.can)('os:manage')
-  const podeCusto = useSession(s => s.can)('cost:register')
   const [depts, setDepts] = useState<any[]>([])
   useEffect(() => { if (podePreco) api('/api/v1/departments').then(r => setDepts(r.data || [])).catch(() => {}) }, [podePreco])
   const [precoEdit, setPrecoEdit] = useState<string>(svc.price != null ? String(svc.price) : '')
@@ -5468,23 +5614,7 @@ function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete }: { sv
                 ))}
               </div>
 
-              {podeFinance && (
-                <>
-                  {svc.supplier_id && supplierPrices.length > 0 && (
-                    <div className="supp-price-sug">
-                      <span className="supp-price-sug-label">Preços habituais deste fornecedor:</span>
-                      <div className="supp-price-chips">
-                        {supplierPrices.map((p: any) => (
-                          <button key={p.id} className="supp-price-chip" onClick={() => gravarOut({ outsourced: true, cost: p.price })}>
-                            {p.label} · {p.price} MT
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {podePreco && <p className="hint" style={{ marginTop: 8 }}>O que o fornecedor cobra lança-se em "Gastos deste carro" (categoria Serviços externos).</p>}
-                </>
-              )}
+              {/* v124: o que o fornecedor cobra não se escreve no carro — lança-se no Lançar, como qualquer gasto. */}
             </>
           )}
         </div>
@@ -5564,92 +5694,6 @@ function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete }: { sv
             </div>
           )}
         </div>
-      )}
-      {/* v103: os custos já não se registam no serviço — gastos de um carro vão pelo Lançar
-          ("Gastos deste carro"). ServiceCosts fica adormecido (reversível). */}
-    </div>
-  )
-}
-
-// ── Custos de um serviço ─────────────────────────────────────
-// Quem tem cost:register lança custos simples (Yury). Só a gestão
-// (podeGestao) vê/usa a cascata de fornecimento interno e valida.
-function ServiceCosts({ svcId, depts, ownerDeptId, podeGestao, say, onChanged }: { svcId: string; depts: any[]; ownerDeptId?: string | null; podeGestao: boolean; say: (k: 'err' | 'ok', t: string) => void; onChanged: () => void }) {
-  const [costs, setCosts] = useState<any[]>([])
-  const [novo, setNovo] = useState<any>(null)
-  const [busy, setBusy] = useState(false)
-
-  const load = () => api(`/api/v1/os/services/${svcId}/costs`).then(r => setCosts(r.data || [])).catch(() => {})
-  useEffect(() => { load() }, [svcId])
-
-  const CAT: any = { labour: 'Mão de obra', material: 'Material', file: 'Ficheiro/software', outsource: 'Serviço externo', other: 'Outro' }
-
-  const criar = async () => {
-    if (!novo || !novo.label.trim() || !novo.amount) return
-    setBusy(true)
-    try {
-      await api(`/api/v1/os/services/${svcId}/costs`, { method: 'POST', body: JSON.stringify({
-        category: novo.category, label: novo.label.trim(), amount: parseFloat(novo.amount),
-        supplierDepartmentId: podeGestao ? (novo.supplierDepartmentId || null) : null,
-      }) })
-      setNovo(null); load(); onChanged()
-    } catch (e: any) { say('err', e?.message || 'Não guardou.') }
-    finally { setBusy(false) }
-  }
-  const remover = async (cid: string) => { try { await api(`/api/v1/os/costs/${cid}`, { method: 'DELETE' }); load(); onChanged() } catch (e: any) { say('err', e?.message || 'Não removeu.') } }
-  const validar = async (cid: string, v: boolean) => { try { await api(`/api/v1/os/costs/${cid}/validate`, { method: 'POST', body: JSON.stringify({ validated: v }) }); load() } catch { say('err', 'Erro.') } }
-
-  const porValidar = costs.filter((c: any) => !c.validated).length
-
-  return (
-    <div className="svc-costs">
-      <div className="svc-costs-title">
-        Custos deste serviço
-        {podeGestao && porValidar > 0 && <span className="svc-costs-pend">{porValidar} por validar</span>}
-      </div>
-      {costs.length === 0 && !novo && <p className="hint" style={{ margin: '4px 0' }}>Sem custos. Acrescenta o que compraste — mão de obra, material, peças.</p>}
-      {costs.map((c: any) => (
-        <div key={c.id} className={`svc-cost-row ${!c.validated ? 'unvalidated' : ''}`}>
-          <div className="svc-cost-info">
-            <span className="svc-cost-label">{c.label}
-              {!c.validated && <span className="svc-cost-pend-tag">por validar</span>}
-            </span>
-            <span className="svc-cost-meta">{CAT[c.category]}{c.supplier_dept_name ? ` · fornecido por ${c.supplier_dept_name}` : ''}</span>
-          </div>
-          <span className="svc-cost-amt">{Number(c.amount).toLocaleString('pt-PT')} MT</span>
-          {podeGestao && !c.validated && (
-            <button className="svc-cost-ok" onClick={() => validar(c.id, true)} title="Validar"><i className="ti ti-check" aria-hidden="true"></i></button>
-          )}
-          {podeGestao && c.validated && (
-            <button className="svc-cost-okd" onClick={() => validar(c.id, false)} title="Validado — tocar para reverter"><i className="ti ti-circle-check" aria-hidden="true"></i></button>
-          )}
-          <button className="mdl-edit" onClick={() => remover(c.id)}><i className="ti ti-x" aria-hidden="true"></i></button>
-        </div>
-      ))}
-      {novo ? (
-        <div className="svc-cost-form">
-          <select value={novo.category} onChange={e => setNovo({ ...novo, category: e.target.value })}>
-            {Object.keys(CAT).map(k => <option key={k} value={k}>{CAT[k]}</option>)}
-          </select>
-          <input placeholder="descrição (ex: Filtro de óleo, Mão de obra)" value={novo.label} onChange={e => setNovo({ ...novo, label: e.target.value })} autoFocus />
-          <MoneyInput placeholder="custo" value={novo.amount} onChange={v => setNovo({ ...novo, amount: v })} />
-          {podeGestao && (
-            <div className="svc-cost-internal">
-              <label className="fl">Fornecido por outro departamento? <span className="opt-tag">cascata</span></label>
-              <select value={novo.supplierDepartmentId || ''} onChange={e => setNovo({ ...novo, supplierDepartmentId: e.target.value })}>
-                <option value="">Não — é custo direto</option>
-                {depts.filter((d: any) => d.id !== ownerDeptId).map((d: any) => <option key={d.id} value={d.id}>Sim — dos {d.name}</option>)}
-              </select>
-              {novo.supplierDepartmentId && <p className="hint" style={{ marginTop: 4 }}>Este valor vira receita nesse departamento, onde poderá ter os seus próprios custos.</p>}
-            </div>
-          )}
-          <div className="wf-nav" style={{ marginTop: 8 }}>
-            <button className="btn-ghost btn-sm" onClick={() => setNovo(null)}>Cancelar</button>
-            <button className="btn-primary btn-sm" disabled={busy || !novo.label.trim() || !novo.amount} onClick={criar}>Guardar custo</button>
-          </div>
-        </div>
-      ) : (
-        <button className="accomp-add" onClick={() => setNovo({ category: 'labour', label: '', amount: '', supplierDepartmentId: '' })}><i className="ti ti-plus" aria-hidden="true"></i> Acrescentar custo</button>
       )}
     </div>
   )
@@ -5920,7 +5964,7 @@ function guardarMemoriaLancar(quem: string, f: any, manual: boolean, hoje: strin
     localStorage.setItem(lancMemChave(quem), JSON.stringify({ ts: Date.now(), dia: hoje, ctx, manual }))
   } catch { /* sem armazenamento (modo privado): fica só enquanto o ecrã estiver aberto */ }
 }
-function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual, linha }: { onBack: () => void; editEntry?: any; onEditDone?: () => void; carro?: any; backLabel?: string
+function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { onBack: () => void; editEntry?: any; onEditDone?: () => void; backLabel?: string
   anual?: boolean      // aberto a partir dos custos fixos para lançar uma conta anual: gasto de toda a oficina, repartido por 12 meses
   // aberto a partir de uma linha do extracto (só o dono): o sentido, o valor que falta lançar, a data e o meio vêm da
   // linha; ao guardar, o lançamento fica ligado a ela. Não usa nem mexe na memória do Lançar.
@@ -5958,10 +6002,10 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual, linha 
       departmentId: serve && !s.isTransversal ? (s.departmentId || '') : '', vatIncluded: serve && flow !== 'neutral' ? !!s.vatIncluded : false,
       counterparty: serve ? (s.counterparty || '') : '' }
   }
-  const [manual, setManual] = useState(() => carro || anual || linha ? false : deMemoria().manual)
+  const [manual, setManual] = useState(() => anual || linha ? false : deMemoria().manual)
   const [carQ, setCarQ] = useState('')
   const [cars, setCars] = useState<any[]>([])
-  const [f, setF] = useState<any>(() => linha ? daLinha() : anual && dono && !editEntry ? paraAnual : carro ? vazio : deMemoria().f)
+  const [f, setF] = useState<any>(() => linha ? daLinha() : anual && dono && !editEntry ? paraAnual : deMemoria().f)
   const [depts, setDepts] = useState<any[]>([])
   const [cats, setCats] = useState<any[]>([])
   const [busy, setBusy] = useState(false)
@@ -6055,11 +6099,6 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual, linha 
   })
   const paraOficina = () => setF((p: any) => ({ ...p, alvo: 'shop', isTransversal: !dono, departmentId: '', jobOrderId: '', carLabel: '', plate: '', make: '', model: '', engine: '' }))
 
-  // Vindo do ecrã de um carro: já fica escolhido.
-  useEffect(() => {
-    if (!carro || !depts.length) return
-    paraCarro({ flow: 'cost', jobOrderId: carro.id, carLabel: rotuloCarro(carro), plate: carro.plate || '', make: carro.brand || '', model: carro.model || '' })
-  }, [carro, depts])
   useEffect(() => {
     if (!temCarro || f.jobOrderId || manual) return
     const t = setTimeout(() => { api(`/api/v1/ledger/cars?q=${encodeURIComponent(carQ)}`).then(r => setCars(r.cars || [])).catch(() => {}) }, 250)
@@ -6069,7 +6108,6 @@ function Lancar({ onBack, editEntry, onEditDone, carro, backLabel, anual, linha 
   // A memória acompanha o destino: escreve-se quando ele muda (e ao lançar), nunca a meio de uma correcção.
   useEffect(() => {
     if (editId || editEntry || anual || linha) return
-    if (carro && !f.jobOrderId) return                    // vindo de um carro: espera até ele ficar escolhido
     guardarMemoriaLancar(memId, f, manual, hoje, false)
   }, [editId, manual, ...LANC_CTX.map(k => f[k])])
   useEffect(() => { setMsg(m => (m?.junto ? null : m)) }, [f, foto])   // o erro ao pé do Guardar sai assim que se mexe no formulário
@@ -8904,49 +8942,6 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
   )
 }
 
-// ── GASTOS DESTE CARRO (na OS, só o dono) ────────────────────
-// O que lançaste para este carro, o que já recebeste, e quanto fica
-// face ao valor a cobrar. É o ÚNICO sítio onde estão os gastos do carro.
-function GastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: () => void; onEdit: (e: any) => void }) {
-  const [d, setD] = useState<any>(null)
-  useEffect(() => { api(`/api/v1/ledger/car/${joId}`).then(setD).catch(() => setD({ entries: [], gasto: 0, recebido: 0, preco: 0 })) }, [joId])
-  if (!d) return null
-  const gastos = d.entries.filter((e: any) => Number(e.cost) > 0)
-  const fica = d.preco - d.gasto
-  return (
-    <div className="gastos-box">
-      <div className="budget-title"><i className="ti ti-receipt" aria-hidden="true"></i> Gastos deste carro <span className="opt-tag">só tu</span></div>
-      <div className="gastos-resumo">
-        <div><span>A cobrar</span><strong>{d.preco > 0 ? fmtMT(d.preco) : '—'}</strong></div>
-        <div><span>Gastaste</span><strong className="cost">{fmtMT(d.gasto)}</strong></div>
-        <div><span>Fica</span><strong className={d.preco > 0 ? (fica < 0 ? 'cost' : 'rev') : ''}>{d.preco > 0 ? fmtSinal(fica) : '—'}</strong></div>
-      </div>
-      {(d.workshopVatRate ?? d.vatRate) > 0 && <div className="lanc-nature" style={{ marginTop: 6 }}>Valores sem IVA.{d.ivaGastos > 0 ? ` Nas compras deste carro vão mais ${fmtMT(d.ivaGastos)} de IVA, que se recupera.` : ''}</div>}
-      {d.recebido > 0 && <div className="lanc-nature" style={{ marginTop: 6 }}>Já recebido deste carro: {fmtMT(d.recebido)}</div>}
-      {gastos.length === 0
-        ? <p className="hint" style={{ margin: '10px 0 0' }}>Ainda não lançaste gastos para este carro.</p>
-        : (
-          <div className="lanc-recent" style={{ marginTop: 10 }}>
-            {gastos.map((e: any) => (
-              <div key={e.id} className="lanc-recent-row">
-                <button className="lanc-recent-main" onClick={() => onEdit(e)}>
-                  <span className="lanc-recent-desc">{catNomes(e) || '—'}</span>
-                  <span className="sub">{[e.description, e.counterparty, e.entry_date ? new Date(e.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null,
-                    e.has_receipt ? 'com factura' : null, e.vat > 0 ? `inclui ${fmtMT(e.vat)} de IVA` : null, e.pending_review ? e.created_by_name : null].filter(Boolean).join(' · ')}</span>
-                </button>
-                <div className="lanc-recent-fim">
-                  <span className="lanc-recent-val cost">−{fmtMT(e.cost)}</span>
-                  {e.is_open ? <span className="pill ph-quote">Por pagar</span> : e.pending_review && <span className="pill ph-quote">Por confirmar</span>}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      <button className="accomp-add" style={{ marginTop: 10 }} onClick={onLancar}><i className="ti ti-plus" aria-hidden="true"></i> Lançar gasto neste carro</button>
-    </div>
-  )
-}
-
 // ── PAINEL DO SUPER-ADMIN — criar e gerir oficinas ───────────
 function AdminWorkshops({ onBack }: { onBack: () => void }) {
   const [list, setList] = useState<any[]>([])
@@ -9097,7 +9092,7 @@ function WorkflowGuide({ status }: { status: string }) {
   )
 }
 
-function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto, onEditGasto }: { joId: string; onBack: () => void; myId: string; isOwner: boolean; onOpenEntry?: (id: string) => void; onLancarGasto?: (car: any) => void; onEditGasto?: (e: any) => void }) {
+function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: string; onBack: () => void; myId: string; isOwner: boolean; onOpenEntry?: (id: string) => void }) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
@@ -9109,13 +9104,11 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
   const [photoView, setPhotoView] = useState<string | null>(null)
   const [tab, setTab] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
-  const [gastosKey, setGastosKey] = useState(0)   // refresca "Gastos deste carro" quando os preços mudam
   const [pagInfo, setPagInfo] = useState<any>(null)   // o pagamento deste carro, como o painel da entrega o vê
   const [mudarFase, setMudarFase] = useState(false)   // o dono a passar o carro para outra fase (v123)
   const canDo = useSession(s => s.can)
   const podeGerirOS = canDo('os:manage'), podeQC = canDo('qc:approve'), podePagar = canDo('payment:register')
   const podePreco = useSession(s => s.can)('pricing:manage')
-  const podeLancar = canDo('ledger:own')
 
   const [loadError, setLoadError] = useState<string | null>(null)
   const load = () => {
@@ -9127,7 +9120,6 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
     }).catch((e: any) => setLoadError(e?.message || 'Erro de ligação')).finally(() => setLoading(false))
   }
   useEffect(() => { load() }, [joId])
-  const loadBudget = () => setGastosKey(k => k + 1)
 
   const startOS = async () => {
     setStarting(true)
@@ -9375,14 +9367,12 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
   const ligadas = new Set<string>((data?.causes || []).flatMap((c: any) => c.problemIds || []))
   const semCausaN = problems.filter((p: any) => p.status !== 'converted' && p.status !== 'dismissed' && p.kind !== 'request' && !p.no_cause_reason && !ligadas.has(p.id)).length
   const porDecidir = isDiag ? semCausaN : 0
-  const temContas = podePreco || podeLancar
   const ABAS: [string, string, string?][] = [
     ['diag', 'Diagnóstico', porDecidir > 0 ? String(porDecidir) : undefined],
     ['trabalho', 'Trabalho', svcs.length > 0 ? `${svcDone}/${svcs.length}` : undefined],
     ...(temOrc ? [['orc', 'Orçamento'] as [string, string]] : []),
     ['entrega', 'Entrega'],
-    ...(temContas ? [['contas', 'Contas'] as [string, string]] : []),
-  ]
+  ]      // v124: o carro é só trabalho. Os gastos e os recebimentos lançam-se no Lançar (escolhendo «Um carro»).
   const iniciarQC = () => {
     const run = async () => {
       try { const r = await api(`/api/v1/os/${jo.id}/start-qc`, { method: 'POST' }); await load(); setTab('entrega'); say('ok', r?.qcReopened ? 'Controlo de qualidade iniciado. O QC anterior deixou de contar: aprova-se de novo.' : 'Controlo de qualidade iniciado.') }
@@ -9601,10 +9591,10 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
             <div className="svc-list">
               {(data?.services || []).length === 0 && <p className="hint">Ainda não há serviços. {podeGerirOS ? 'Acrescenta o que é preciso fazer (ex.: DPF delete, revisão, remap) ou passa um problema a serviço no Diagnóstico.' : ''}</p>}
               {(data?.services || []).map((s: any) => (
-                <ServiceRow key={s.id} svc={s} onChanged={() => { load(); loadBudget() }} say={say} team={data?.team || []} responsibleId={jo.responsible_id} onDelete={!podeGerirOS ? undefined : async () => { try { await api(`/api/v1/os/services/${s.id}`, { method: 'DELETE' }); load(); loadBudget() } catch (e: any) { say('err', e?.message || 'Não removeu.') } }} />
+                <ServiceRow key={s.id} svc={s} onChanged={load} say={say} team={data?.team || []} responsibleId={jo.responsible_id} onDelete={!podeGerirOS ? undefined : async () => { try { await api(`/api/v1/os/services/${s.id}`, { method: 'DELETE' }); load() } catch (e: any) { say('err', e?.message || 'Não removeu.') } }} />
               ))}
             </div>
-            {podeGerirOS && <AddService joId={joId} serviceTypes={data?.serviceTypes || []} onAdded={() => { load(); loadBudget() }} say={say} />}
+            {podeGerirOS && <AddService joId={joId} serviceTypes={data?.serviceTypes || []} onAdded={load} say={say} />}
 
             <h2 className="sec-title" style={{ marginTop: 22 }}>Peças a comprar</h2>
             <PartsToBuy services={data?.services || []} />
@@ -9648,14 +9638,6 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
           </>
         )}
 
-        {/* ── CONTAS ──────────────────────────────────────── */}
-        {aba === 'contas' && temContas && onLancarGasto && (
-          podePreco
-            ? <GastosCarro key={gastosKey} joId={joId} onLancar={() => onLancarGasto({ id: jo.id, number: jo.number, plate: jo.plate, brand: jo.brand, model: jo.model })}
-                onEdit={(e: any) => onEditGasto?.(e)} />
-            : <MeusGastosCarro joId={joId} onLancar={() => onLancarGasto({ id: jo.id, number: jo.number, plate: jo.plate, brand: jo.brand, model: jo.model })}
-                onEdit={(e: any) => onEditGasto?.(e)} />
-        )}
       </div>
 
       {passo && (
@@ -9668,35 +9650,6 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onLancarGasto,
         </div>
       )}
     </main>
-  )
-}
-
-// O que EU lancei para este carro (quem não é dono): sem totais nem margens.
-function MeusGastosCarro({ joId, onLancar, onEdit }: { joId: string; onLancar: () => void; onEdit: (e: any) => void }) {
-  const [rows, setRows] = useState<any[] | null>(null)
-  useEffect(() => { api(`/api/v1/ledger?jobOrderId=${joId}`).then(r => setRows(r.entries || [])).catch(() => setRows([])) }, [joId])
-  return (
-    <div>
-      <h2 className="sec-title">O que lancei para este carro</h2>
-      {rows && rows.length === 0 && <p className="hint" style={{ margin: '0 0 10px' }}>Ainda não lançaste nada para este carro.</p>}
-      {rows && rows.length > 0 && (
-        <div className="lanc-recent" style={{ marginBottom: 12 }}>
-          {rows.map((r: any) => (
-            <div key={r.id} className="lanc-recent-row">
-              <button className="lanc-recent-main" onClick={() => r.pending_review && onEdit(r)}>
-                <span className="lanc-recent-desc">{catNomes(r) || '—'}</span>
-                <span className="sub">{[r.description, r.entry_date ? new Date(r.entry_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' }) : null, r.has_receipt ? 'com factura' : 'sem factura', r.vat_included ? 'IVA incluído' : null].filter(Boolean).join(' · ')}</span>
-              </button>
-              <div className="lanc-recent-fim">
-                <span className={`lanc-recent-val ${Number(r.revenue) > 0 ? 'rev' : 'cost'}`}>{Number(r.revenue) > 0 ? '+' : '−'}{fmtMT(Number(r.revenue) > 0 ? r.revenue : r.cost)}</span>
-                <span className={`pill ${r.is_open || r.pending_review ? 'ph-quote' : 'ph-working'}`}>{r.is_open ? (Number(r.revenue) > 0 ? 'Por receber' : 'Por pagar') : r.pending_review ? 'Por confirmar' : 'Confirmado'}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      <button className="btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={onLancar}><i className="ti ti-plus" aria-hidden="true"></i> Lançar gasto neste carro</button>
-    </div>
   )
 }
 
