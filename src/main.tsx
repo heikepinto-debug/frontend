@@ -118,6 +118,7 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
   bookings:  { um: 'Marcação para hoje', varios: 'Marcações para hoje', tom: 'grey', sub: 'De hoje ou em atraso' },
   drafts:    { um: 'Entrada por acabar', varios: 'Entradas por acabar', tom: 'grey', sub: 'Ficaram a meio' },
   mine:      { um: 'Carro com trabalho teu', varios: 'Carros com trabalho teu', tom: 'green' },
+  stock:     { um: 'Alerta do stock', varios: 'Alertas do stock', tom: 'amber', sub: 'Peças por cobrar ou quantidades negativas' },
 }
 const nomeCarro = (c: any) => [c.brand, c.model].filter(Boolean).join(' ') || c.plate || 'Carro'
 const MOTIVOS_PARADO = ['À espera de peça', 'À espera do cliente', 'À espera de pagamento', 'Trabalho demorado', 'Outro']
@@ -149,6 +150,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
     if (n.key === 'qc') return um ? onOpenCar(um) : onList('qc')
     if (n.key === 'collect') return um ? onOpenCar(um) : onList('ready')
     if (n.key === 'ledger') return onGo('lancar')
+    if (n.key === 'stock') return onGo('stock')
     if (n.key === 'bookings') return onGo('bookings')
     if (n.key === 'drafts') return onList('draft')
     if (n.key === 'mine') return um ? onOpenCar(um) : onList('working')
@@ -357,7 +359,7 @@ function Shell() {
     ler(); const t = setInterval(ler, 5 * 60_000)
     return () => clearInterval(t)
   }, [])
-  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings'>('home')
+  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings' | 'stock'>('home')
   const [resumeDraftId, setResumeDraftId] = useState<string | undefined>(undefined)
   const [leadPrefill, setLeadPrefill] = useState<any>(undefined)   // dados da marcação rápida + modo
   const [listFilter, setListFilter] = useState<ListFilter>('all')
@@ -365,7 +367,7 @@ function Shell() {
   const [osId, setOsId] = useState<string | undefined>(undefined)
   const [ppiJoId, setPpiJoId] = useState<string | null>(null)
   const [ppiReturnTo, setPpiReturnTo] = useState<'list' | 'ppi-list'>('list')
-  const [osReturnTo, setOsReturnTo] = useState<'list' | 'authorizations' | 'detail' | 'qcqueue' | 'gestao' | 'home'>('list')
+  const [osReturnTo, setOsReturnTo] = useState<'list' | 'authorizations' | 'detail' | 'qcqueue' | 'gestao' | 'home' | 'stock'>('list')
   const [ledgerEdit, setLedgerEdit] = useState<any>(undefined)   // lançamento aberto a partir do painel
   const [ledgerAnual, setLedgerAnual] = useState(false)          // Lançar aberto para uma conta anual (vindo dos custos fixos)
   const [ledgerBack, setLedgerBack] = useState<'home' | 'gestao'>('home')
@@ -457,6 +459,7 @@ function Shell() {
       qcCount > 0 && canDo('qc:approve') && nav('qcqueue', 'Controlo de qualidade', 'ti-shield-check', qcCount, true),
       canDo('reception:create') && nav('bookings', 'Marcações', 'ti-calendar-event', bookingCount || undefined, bookingCount > 0),
       nav('tasks', 'Tarefas', 'ti-checklist'),
+      canDo('stock:read') && nav('stock', 'Stock', 'ti-packages'),
       canDo('reception:read') && nav('ppi-list', 'Inspeções PPI', 'ti-clipboard-list'),
     ] },
     { title: 'Dinheiro', items: [
@@ -482,16 +485,19 @@ function Shell() {
   // Onde se estava nas Contas do mês (mês, separador, lista): ao voltar de corrigir um lançamento ou de ver um carro,
   // abre-se no mesmo sítio. Entrar pelo menu começa de novo no Resumo do mês que corre.
   const contasVista = useRef<{ mes?: string; aba?: string; vista?: string }>({})
+  // (v127) Onde se estava no Stock (procura, artigo aberto, lista do que saiu), para voltar ao mesmo sítio depois de ver um carro.
+  const stockVista = useRef<any>({})
   const go = (v: string) => {
     if (v === 'lancar') { setLedgerEdit(undefined); setLedgerAnual(false); setLedgerBack('home') }
     if (v === 'gestao') contasVista.current = {}
+    if (v === 'stock') stockVista.current = {}
     setView(v as any); setNavOpen(false); window.scrollTo(0, 0)
   }
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
   // Ecrãs "de topo": têm a barra de baixo no telemóvel. Os outros (carro,
   // entrada, assinatura…) são tarefas — têm o seu próprio "voltar".
   const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'ano', 'extractos', 'salarios', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
-    'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings']
+    'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings', 'stock']
   const eTopo = TOPO.includes(view)
 
   // Senha provisória: antes de mais nada, a pessoa escolhe a sua.
@@ -638,6 +644,8 @@ function Shell() {
         onEdit={(e: any) => { setLedgerEdit(e); setLedgerAnual(false); setLedgerBack('gestao'); setView('lancar') }}
         onOpenOS={(id: string) => { setOsId(id); setOsReturnTo('gestao'); setView('os') }} />}
       {view === 'extractos' && canDo('pricing:manage') && <Extractos />}
+      {view === 'stock' && canDo('stock:read') && <StockPage vista0={stockVista.current} onVista={(v: any) => { stockVista.current = v }}
+        onOpenCar={(id: string) => { setOsId(id); setOsReturnTo('stock'); setView('os') }} />}
       {view === 'ano' && canDo('pricing:manage') && <SaudeAno onContas={() => go('gestao')} />}
       {view === 'salarios' && canDo('pricing:manage') && <Salarios onContas={() => go('gestao')} />}
       {view === 'lancar' && <Lancar editEntry={ledgerEdit} anual={ledgerAnual} backLabel={ledgerBack === 'gestao' ? 'Contas do mês' : undefined}
@@ -5256,9 +5264,9 @@ function PartsToBuy({ services }: { services: any[] }) {
   const parts: any[] = []
   for (const s of services) {
     if (s.status === 'not_done') continue
-    for (const it of (s.items || [])) parts.push({ ...it, serviceName: s.type_name })
+    for (const it of (s.items || [])) if (!it.stock_item_id) parts.push({ ...it, serviceName: s.type_name })      // (v127) as do stock já cá estão
   }
-  if (parts.length === 0) return <p className="hint">Sem peças a comprar. As peças que acrescentares a cada serviço aparecem aqui, todas juntas.</p>
+  if (parts.length === 0) return <p className="hint">Sem peças a comprar. As peças que não há em stock e que juntares a um serviço aparecem aqui, todas juntas.</p>
   return (
     <div className="parts-buy">
       {parts.map((p: any, i: number) => (
@@ -5267,7 +5275,7 @@ function PartsToBuy({ services }: { services: any[] }) {
             <span className="parts-buy-label">{p.label}</span>
             <span className="parts-buy-svc">para {p.serviceName}</span>
           </div>
-          <div className="parts-buy-qty">{p.qty != null ? `${p.qty}${p.unit ? ' ' + p.unit : ''}` : ''}</div>
+          <div className="parts-buy-qty">{p.qty != null ? `${fmtQtd(p.qty)}${p.unit ? ' ' + p.unit : ''}` : ''}</div>
         </div>
       ))}
     </div>
@@ -5473,7 +5481,7 @@ function AddService({ joId, serviceTypes, onAdded, say, causeId, rotulo }: { joI
   )
 }
 
-function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete }: { svc: any; onChanged: () => void; say: (k: 'err' | 'ok', t: string) => void; team: any[]; responsibleId?: string | null; onDelete?: () => void }) {
+function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete, pecasFechadas }: { svc: any; onChanged: () => void; say: (k: 'err' | 'ok', t: string) => void; team: any[]; responsibleId?: string | null; onDelete?: () => void; pecasFechadas?: string | null }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [hist, setHist] = useState<any[] | null>(null)
@@ -5594,6 +5602,9 @@ function ServiceRow({ svc, onChanged, say, team, responsibleId, onDelete }: { sv
           </div>
         </div>
       )}
+
+      {/* (v127) as peças deste serviço: do stock (saem de lá nesse momento) ou escritas à mão (para comprar) */}
+      <PecasDoServico svc={svc} podeMexer={podeGerir} fechado={pecasFechadas ?? null} onChanged={onChanged} say={say} />
 
       {svc.outsourced && (
         <div className="svc-out-badge">
@@ -9592,6 +9603,9 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
   const faltaQC = jo.status === 'quality_check' || (jo.status === 'ready' && !qcOk)
   const faseIdx = faltaQC ? 4 : Math.max(0, FASES6.findIndex(x => x.st.includes(jo.status)))
   const entregue = jo.status === 'delivered'
+  // (v127) Com o orçamento nas mãos do cliente, ou com o carro fechado, as peças não se mexem (o servidor recusa pelo mesmo motivo).
+  const pecasFechadas = jo.status === 'quote_sent' ? 'O orçamento está com o cliente: as peças não se mexem até ele responder.'
+    : jo.status === 'delivered' ? 'O carro já foi entregue: as peças já não se mexem.' : jo.status === 'cancelled' ? 'O carro foi arquivado.' : null
   const naEntrega = ['ready', 'quality_check', 'delivered'].includes(jo.status)
   // O carro já cá esteve: ainda dentro da garantia da última entrega, ou terminada há menos de um ano
   // (para lá disso já não ajuda ninguém). Vê-se no dia em que voltou, com os km com que entrou.
@@ -9833,7 +9847,7 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
             <div className="svc-list">
               {(data?.services || []).length === 0 && <p className="hint">Ainda não há serviços. {podeGerirOS ? 'Acrescenta o que é preciso fazer (ex.: DPF delete, revisão, remap) ou passa um problema a serviço no Diagnóstico.' : ''}</p>}
               {(data?.services || []).map((s: any) => (
-                <ServiceRow key={s.id} svc={s} onChanged={load} say={say} team={data?.team || []} responsibleId={jo.responsible_id} onDelete={!podeGerirOS ? undefined : async () => { try { await api(`/api/v1/os/services/${s.id}`, { method: 'DELETE' }); load() } catch (e: any) { say('err', e?.message || 'Não removeu.') } }} />
+                <ServiceRow key={s.id} svc={s} onChanged={load} say={say} team={data?.team || []} responsibleId={jo.responsible_id} pecasFechadas={pecasFechadas} onDelete={!podeGerirOS ? undefined : async () => { try { await api(`/api/v1/os/services/${s.id}`, { method: 'DELETE' }); load() } catch (e: any) { say('err', e?.message || 'Não removeu.') } }} />
               ))}
             </div>
             {podeGerirOS && <AddService joId={joId} serviceTypes={data?.serviceTypes || []} onAdded={load} say={say} />}
@@ -10873,6 +10887,23 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
   const mudou = (k: string, actual: any) => ed[k] !== undefined && lerValor(ed[k]) !== (actual != null ? Number(actual) : null)
   const modoDe = (s: any): 'horas' | 'fixo' => modo[s.id] || (s.labor_hours != null ? 'horas' : s.price != null ? 'fixo' : 'horas')
 
+  // (v127) Uma peça no orçamento: o preço escreve-se POR UNIDADE e a linha vale quantidade × preço unitário.
+  // Com uma unidade só, a linha fica como era (um campo). Uma linha antiga sem preço unitário mostra o preço ÷ quantidade.
+  const linhaPeca = (i: any, parado = false) => {
+    const k = 'i' + i.id, qn = Number(i.qty) > 0 ? Number(i.qty) : 1
+    const unActual = i.unit_price != null ? Number(i.unit_price) : i.price != null ? Math.round(Number(i.price) / qn * 100) / 100 : null
+    const un = lerValor(v(k, unActual))
+    const total = ed[k] !== undefined ? (un != null ? Math.round(qn * un * 100) / 100 : null) : (i.price != null ? Number(i.price) : null)
+    return (
+      <div key={i.id} className={`orc-linha ${qn !== 1 ? 'orc-peca' : ''} ${i.price == null ? 'falta' : ''}`} onBlur={() => { if (!parado && mudou(k, unActual)) chamar(`/api/v1/os/items/${i.id}/price`, { unitPrice: lerValor(ed[k]) }) }}>
+        <span>{i.label}{i.stock_item_id ? <em> · do stock</em> : null}{qn === 1 && i.qty && i.unit ? <em> · {fmtQtd(i.qty)} {i.unit}</em> : null}</span>
+        {qn !== 1 && <span className="orc-peca-q">{fmtQtd(qn)}{i.unit ? ' ' + i.unit : ''} ×</span>}
+        <div className="orc-val">{parado ? <strong>{unActual != null ? fmtMT(unActual) : '—'}</strong> : <MoneyInput value={v(k, unActual)} onChange={x => setEd(e => ({ ...e, [k]: x }))} placeholder={qn !== 1 ? 'Preço un.' : 'Preço'} />}</div>
+        {qn !== 1 && <strong className="orc-peca-t">{total != null ? fmtMT(total) : '—'}</strong>}
+      </div>
+    )
+  }
+
   const resumoVersao = (ver: any) => {
     const s = typeof ver.snapshot === 'string' ? JSON.parse(ver.snapshot) : ver.snapshot
     if (!s) return null
@@ -10884,7 +10915,7 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
             <div key={sv.id} className="orc-ro-svc">
               <div className="orc-ro-l t"><span>{sv.type_name}</span><strong>{fmtMT((Number(sv.price) || 0) + its.reduce((a: number, i: any) => a + (Number(i.price) || 0), 0))}</strong></div>
               <div className="orc-ro-l"><span>Mão-de-obra{sv.labor_hours != null ? ` (${Number(sv.labor_hours)} h)` : ''}</span><span>{fmtMT(sv.price)}</span></div>
-              {its.map((i: any) => <div key={i.id} className="orc-ro-l"><span>{i.label}{i.qty ? ` — ${Number(i.qty)}${i.unit ? ' ' + i.unit : ''}` : ''}</span><span>{fmtMT(i.price)}</span></div>)}
+              {its.map((i: any) => <div key={i.id} className="orc-ro-l"><span>{i.label}{i.qty ? ` — ${fmtQtd(i.qty)}${i.unit ? ' ' + i.unit : ''}` : ''}{i.unit_price != null && Number(i.qty) > 0 && Number(i.qty) !== 1 ? ` × ${fmtMT(i.unit_price)}` : ''}</span><span>{fmtMT(i.price)}</span></div>)}
             </div>
           )
         })}
@@ -10948,6 +10979,22 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
           <div className="diag-head" style={{ marginTop: 18 }}><h2 className="sec-title">Versão {ultima.version}</h2>
             <button className="btn-ghost btn-sm" onClick={() => pdf(ultima.version)}><i className="ti ti-file-type-pdf" aria-hidden="true"></i> PDF</button></div>
           {resumoVersao(ultima)}
+          {/* (v127) Peças juntas depois de o cliente aprovar: não estavam no que ele viu, e entram no total a pagar. */}
+          {fase === 'depois' && ultima.status === 'approved' && d && (() => {
+            const snap = typeof ultima.snapshot === 'string' ? JSON.parse(ultima.snapshot) : ultima.snapshot
+            const vistas = new Set((snap?.items || []).map((x: any) => x.id))
+            const extras = (d.items || []).filter((x: any) => !vistas.has(x.id))
+            if (!extras.length) return null
+            const soma = extras.reduce((a: number, x: any) => a + (Number(x.price) || 0), 0), parado = q.status === 'delivered'
+            return (
+              <div className="orc-extras">
+                <div className="diag-head" style={{ marginTop: 18 }}><h2 className="sec-title">Peças juntas depois da aprovação</h2></div>
+                <p className="hint">Não estavam no orçamento que o cliente aprovou. {parado ? 'O carro já saiu: ficam como estão.' : 'Entram no total a pagar: confirma os preços e avisa o cliente.'}</p>
+                <div className="orc-svc">{extras.map((x: any) => linhaPeca(x, parado))}</div>
+                <div className="orc-total"><span>A mais do que o aprovado{d.vatRate ? ', sem IVA' : ''}</span><strong>{fmtMT(soma)}</strong></div>
+              </div>
+            )
+          })()}
         </>
       )}
 
@@ -10981,12 +11028,7 @@ function QuoteTab({ joId, say, onChanged }: { joId: string; say: (k: 'err' | 'ok
                     <div className="orc-val"><MoneyInput value={v(kf, s.price)} onChange={x => setEd(e => ({ ...e, [kf]: x }))} placeholder="0,00" /></div>
                   </div>
                 )}
-                {its.map((i: any) => (
-                  <div key={i.id} className={`orc-linha ${i.price == null ? 'falta' : ''}`} onBlur={() => { if (mudou('i' + i.id, i.price)) chamar(`/api/v1/os/items/${i.id}/price`, { price: lerValor(ed['i' + i.id]) }) }}>
-                    <span>{i.label}{i.qty ? <em> · {Number(i.qty)}{i.unit ? ' ' + i.unit : ''}</em> : null}</span>
-                    <div className="orc-val"><MoneyInput value={v('i' + i.id, i.price)} onChange={x => setEd(e => ({ ...e, ['i' + i.id]: x }))} placeholder="Preço" /></div>
-                  </div>
-                ))}
+                {its.map((i: any) => linhaPeca(i))}
                 {its.length === 0 && <div className="orc-sem">Sem peças. Juntam-se no separador Trabalho.</div>}
               </div>
             )
@@ -11919,6 +11961,641 @@ function PublicReport({ token }: { token: string }) {
 
 
 // ── Bootstrap ────────────────────────────────────────────────
+// ── STOCK (v127) ─────────────────────────────────────────────
+// Artigos, quantidades e peças no carro. Pedido do dono (7 Dez 2026): o mesmo stock para a oficina e para a loja online;
+// o gerente regista cada peça que tira e para que carro. A quantidade nunca se escreve: sai dos movimentos.
+// Quem vê o quê: a equipa que gere os carros vê os artigos, as quantidades e o preço de venda; o custo, as entradas, as
+// contagens e a lista do que saiu são do dono (o servidor é que decide — aqui só se mostra o que ele manda).
+const fmtQtd = (v: any) => String(Math.round((Number(v) || 0) * 1000) / 1000).replace('.', ',')
+const lerQtd = (t: string): number | null => { const x = String(t || '').trim().replace(/\s/g, '').replace(',', '.'); if (!x || !/^\d*\.?\d*$/.test(x)) return null; const n = Number(x); return Number.isFinite(n) ? n : null }
+const soQtd = (t: string) => t.replace(/[^0-9.,]/g, '').slice(0, 10)
+const novoOpId = () => { try { return crypto.randomUUID() } catch { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16) }) } }
+const dataHoraPt = (s: any) => new Date(s).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const comIva = (v: any, taxa: number) => Math.round((Number(v) || 0) * (1 + taxa / 100) * 100) / 100
+
+// Um número colado de uma folha de cálculo: aceita «1.234,50», «1,234.50», «1234.5», com ou sem «MT». Negativo não.
+function lerNumColado(t: string | undefined): number | null | 'neg' {
+  const x = (t || '').replace(/ /g, ' ').trim().replace(/\s*(mt|mzn|meticais)\.?$/i, '').trim()
+  if (x === '' || x === '-' || x === '—') return null
+  if (/^[-−(]/.test(x)) return 'neg'
+  if (!/^[\d.,\s]+$/.test(x)) return NaN
+  const c = moneyCanonical(parseMoneyText(x)); return c === '' ? null : Number(c)
+}
+// Lê artigos colados de uma folha de cálculo. Com uma linha de títulos, as colunas vão pelo nome (em qualquer ordem);
+// sem ela, a ordem é: referência, nome, marca, preço de venda, custo, quantidade, onde está.
+const COLUNAS_ARTIGO: [string, string[]][] = [
+  ['cost', ['custo', 'preco de custo', 'preco custo', 'preco de compra', 'preco compra', 'compra', 'cost']],
+  ['salePrice', ['preco de venda', 'preco venda', 'preco', 'pvp', 'venda', 'price', 'valor']],
+  ['sku', ['referencia', 'ref', 'sku', 'codigo', 'cod', 'part number', 'partnumber', 'pn', 'part no']],
+  ['name', ['nome', 'descricao', 'designacao', 'artigo', 'produto', 'description', 'name']],
+  ['brand', ['marca', 'brand', 'fabricante']],
+  ['qty', ['quantidade', 'qtd', 'qty', 'stock', 'existencia', 'existencias']],
+  ['location', ['onde esta', 'local', 'localizacao', 'prateleira', 'location']],
+  ['unit', ['unidade', 'unid', 'un', 'unit']],
+  ['notes', ['notas', 'observacoes', 'obs', 'serve em', 'aplicacao', 'notes']],
+]
+const ORDEM_ARTIGO = ['sku', 'name', 'brand', 'salePrice', 'cost', 'qty', 'location']
+function lerArtigosColados(texto: string): { rows: any[]; erros: string[]; titulos: boolean; colunas: string[] } {
+  const limpo = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ /g, ' ').replace(/[.:]+$/, '').replace(/\s+/g, ' ').trim()
+  const linhas = texto.split(/\r?\n/).map((l, i) => ({ l, n: i + 1 })).filter(x => x.l.trim())
+  const rows: any[] = [], erros: string[] = []
+  if (!linhas.length) return { rows, erros, titulos: false, colunas: [] }
+  const sep = linhas.some(x => x.l.includes('\t')) ? '\t' : linhas.some(x => x.l.includes(';')) ? ';' : null
+  if (!sep) return { rows, erros: ['Não encontrei colunas. Copia as células da folha de cálculo (ficam separadas por tabulação) ou separa-as com ponto e vírgula.'], titulos: false, colunas: [] }
+  const partir = (l: string) => l.split(sep).map(c => c.trim())
+  const campoDe = (h: string): string | null => {
+    const x = limpo(h).replace(/\s*\(.*\)$/, '')
+    for (const [campo, nomes] of COLUNAS_ARTIGO) if (nomes.some(n => x === n || x.startsWith(n + ' '))) return campo
+    return null
+  }
+  const primeira = partir(linhas[0].l)
+  const pelosTitulos = primeira.map(campoDe)
+  const titulos = pelosTitulos.filter(Boolean).length >= 2 && pelosTitulos.includes('sku')
+  const mapa: (string | null)[] = titulos ? pelosTitulos.map((c, i) => (c && pelosTitulos.indexOf(c) === i ? c : null)) : ORDEM_ARTIGO
+  if (linhas.length - (titulos ? 1 : 0) > 2000) return { rows, erros: ['São mais de 2000 artigos. Cola até 2000 de cada vez.'], titulos, colunas: [] }
+  for (const { l, n } of linhas.slice(titulos ? 1 : 0)) {
+    const c = partir(l), r: any = {}
+    let mau: string | null = null
+    mapa.forEach((campo, i) => {
+      if (!campo || mau) return
+      const v = c[i] ?? ''
+      if (['salePrice', 'cost', 'qty'].includes(campo)) {
+        const num = lerNumColado(v)
+        if (num === 'neg') mau = 'tem um valor negativo'
+        else if (num !== null && Number.isNaN(num)) mau = `«${v.slice(0, 20)}» não é um número`
+        else if (num !== null) r[campo] = num
+      } else if (v) r[campo] = v
+    })
+    if (mau) { erros.push(`Linha ${n}: ${mau}.`); continue }
+    if (!r.sku || !String(r.sku).replace(/[^A-Za-z0-9]/g, '')) { erros.push(`Linha ${n}: falta a referência.`); continue }
+    if (String(r.sku).length > 60 || String(r.name || '').length > 160) { erros.push(`Linha ${n}: a referência ou o nome são compridos demais.`); continue }
+    rows.push({ ...r, _linha: n })
+  }
+  return { rows, erros, titulos, colunas: mapa.filter(Boolean) as string[] }
+}
+
+function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => void; vista0?: any; onVista?: (v: any) => void }) {
+  const [q, setQ] = useState<string>(vista0?.q || '')
+  const [so, setSo] = useState<'' | 'instock' | 'zero'>(vista0?.so || '')
+  const [d, setD] = useState<any>(null)
+  const [extra, setExtra] = useState<any[]>([])
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
+  const [sel, setSel] = useState<string | null>(vista0?.sel || null)
+  const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas'>(vista0?.modo || null)
+  const [aMais, setAMais] = useState(false)
+  const pedido = useRef(0)
+  useEffect(() => { onVista?.({ q, so, sel, modo }) }, [q, so, sel, modo])
+  const carregar = (limpar = false) => {
+    const n = ++pedido.current
+    if (limpar) setD(null)
+    api(`/api/v1/stock/items?limit=60${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}${so ? `&only=${so}` : ''}`)
+      .then(r => { if (n === pedido.current) { setD(r); setExtra([]); setErro(null) } })
+      .catch((e: any) => { if (n === pedido.current) setErro(e?.message || 'Não foi possível carregar o stock.') })
+  }
+  useEffect(() => { const t = setTimeout(() => carregar(), q ? 250 : 0); return () => clearTimeout(t) }, [q, so])
+  const mais = async () => {
+    setAMais(true)
+    try {
+      const todos = [...(d?.items || []), ...extra]
+      const r = await api(`/api/v1/stock/items?limit=60&nosum=1&offset=${todos.length}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}${so ? `&only=${so}` : ''}`)
+      setExtra(x => [...x, ...(r.items || [])]); setD((cur: any) => ({ ...cur, more: r.more }))
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível carregar mais artigos.' }) }
+    finally { setAMais(false) }
+  }
+  const say = (kind: 'err' | 'ok', text: string) => setMsg({ kind, text })
+
+  if (sel) return <StockItem id={sel} onBack={(mudou?: boolean) => { setSel(null); if (mudou) carregar() }} onOpenCar={onOpenCar} />
+  if (modo === 'saidas') return <StockSaidas onBack={() => setModo(null)} onOpenCar={onOpenCar} onOpenItem={(id: string) => { setModo(null); setSel(id) }} />
+  if (modo === 'colar') return <StockColar onBack={(feito?: string) => { setModo(null); if (feito) { say('ok', feito); carregar() } }} />
+
+  const itens: any[] = [...(d?.items || []), ...extra], s = d?.summary
+  return (
+    <main className="reception stock">
+      <div className="page-head">
+        <h1>Stock</h1>
+        {s && <span className="page-head-sub">{s.items === 1 ? '1 artigo' : `${s.items} artigos`}</span>}
+      </div>
+      {d?.canCost && s && s.items > 0 && (
+        <div className="stk-resumo">
+          <div><span>Valor do stock, ao custo</span><strong>{fmtMT(s.value)}</strong></div>
+          {s.noCost > 0 && <p>{s.noCost === 1 ? 'Há 1 artigo com stock e sem custo: não entra nesta conta.' : `Há ${s.noCost} artigos com stock e sem custo: não entram nesta conta.`}</p>}
+        </div>
+      )}
+      {d?.canCost && s && (s.parts > 0 || s.negatives > 0) && (
+        <div className="stk-alertas">
+          {s.parts > 0 && <button type="button" className="stk-alerta" onClick={() => setModo('saidas')}><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>{s.parts === 1 ? '1 peça para ver' : `${s.parts} peças para ver`}<small>saíram do stock e ainda não estão cobradas como deve ser</small></span><i className="ti ti-chevron-right" aria-hidden="true"></i></button>}
+          {s.negatives > 0 && <button type="button" className="stk-alerta" onClick={() => { setQ(''); setSo('zero') }}><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>{s.negatives === 1 ? '1 artigo com quantidade negativa' : `${s.negatives} artigos com quantidade negativa`}<small>saiu mais do que o sistema tinha: é preciso contar</small></span><i className="ti ti-chevron-right" aria-hidden="true"></i></button>}
+        </div>
+      )}
+      {d?.canManage && (
+        <div className="stk-acoes">
+          <button type="button" className="btn-primary" onClick={() => setModo('novo')}><i className="ti ti-plus" aria-hidden="true"></i> Artigo</button>
+          <button type="button" className="btn-ghost" onClick={() => setModo('colar')}><i className="ti ti-clipboard-text" aria-hidden="true"></i> Colar artigos</button>
+          {d?.canCost && <button type="button" className="btn-ghost" onClick={() => setModo('saidas')}><i className="ti ti-package-export" aria-hidden="true"></i> O que saiu</button>}
+        </div>
+      )}
+      {modo === 'novo' && <StockForm onClose={() => setModo(null)} podeCusto={!!d?.canCost}
+        onSaved={(it: any) => { setModo(null); say('ok', `Artigo criado: ${it.name}.`); carregar() }} />}
+
+      <div className="search-box">
+        <i className="ti ti-search" aria-hidden="true"></i>
+        <input value={q} onChange={e => setQ(e.target.value)} aria-label="Procurar artigo" placeholder="Referência ou nome" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        {q && <button className="search-clear" onClick={() => setQ('')} aria-label="Limpar pesquisa"><i className="ti ti-x" aria-hidden="true"></i></button>}
+      </div>
+      <div className="list-filters">
+        {([['', 'Todos'], ['instock', 'Com stock'], ['zero', 'A zero']] as ['' | 'instock' | 'zero', string][]).map(([v, l]) => (
+          <button key={v || 'todos'} type="button" className={`filter-chip ${so === v ? 'on' : ''}`} aria-pressed={so === v} onClick={() => setSo(v)}>{l}</button>
+        ))}
+      </div>
+      <Banner msg={msg} onClose={() => setMsg(null)} />
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && itens.length === 0 && (
+        <div className="lanc-card stk-vazio">
+          {q.trim() || so
+            ? <p className="hint">{q.trim() ? `Não há nenhum artigo com «${q.trim()}»${so === 'instock' ? ' que tenha stock' : so === 'zero' ? ' a zero' : ''}.` : so === 'instock' ? 'Nenhum artigo tem stock neste momento.' : 'Nenhum artigo está a zero.'}</p>
+            : <><p><strong>Ainda não há artigos.</strong></p><p className="hint">{d.canManage ? 'Cria o primeiro em «Artigo», ou cola a lista inteira de uma folha de cálculo em «Colar artigos».' : 'Os artigos são criados pelo dono. Quando existirem, procuras aqui o que há e o preço de venda.'}</p></>}
+        </div>
+      )}
+      {itens.length > 0 && (
+        <div className="stk-lista">
+          {itens.map((it: any) => (
+            <button key={it.id} type="button" className={`stk-row ${!it.active ? 'off' : ''}`} onClick={() => setSel(it.id)}>
+              <span className="stk-row-n"><strong>{it.name}</strong><small>{[it.sku, it.brand, it.location].filter(Boolean).join(' · ')}{!it.active ? ' · desactivado' : ''}</small></span>
+              <span className="stk-row-q"><strong className={it.qty < 0 ? 'neg' : it.qty === 0 ? 'zero' : ''}>{fmtQtd(it.qty)} {it.unit}</strong><small>{it.salePrice != null ? fmtMT(it.salePrice) : 'sem preço'}</small></span>
+            </button>
+          ))}
+        </div>
+      )}
+      {d?.more && <button type="button" className="btn-ghost stk-mais" onClick={mais} disabled={aMais}>{aMais ? 'A carregar…' : 'Mostrar mais'}</button>}
+      {itens.length > 0 && <p className="hint stk-nota">Os preços são sem IVA.{d?.vatRate > 0 ? ` Abre um artigo para ver o preço com IVA (${fmtQtd(d.vatRate)}%).` : ''}</p>}
+    </main>
+  )
+}
+
+// Criar ou mudar um artigo. O custo só aparece a quem o pode ver.
+function StockForm({ item, podeCusto, onClose, onSaved }: { item?: any; podeCusto: boolean; onClose: () => void; onSaved: (it: any) => void }) {
+  const [f, setF] = useState<any>({ sku: item?.sku || '', name: item?.name || '', brand: item?.brand || '', unit: item?.unit || 'un',
+    salePrice: item?.salePrice != null ? String(item.salePrice) : '', cost: item?.cost != null ? String(item.cost) : '', location: item?.location || '', notes: item?.notes || '', qty: '' })
+  const [busy, setBusy] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const p = (k: string, v: string) => setF((x: any) => ({ ...x, [k]: v }))
+  const pronto = f.sku.trim() && f.name.trim()
+  const guardar = async () => {
+    setBusy(true); setErro(null)
+    try {
+      const corpo: any = { sku: f.sku.trim(), name: f.name.trim(), brand: f.brand.trim() || null, unit: f.unit.trim() || 'un',
+        salePrice: f.salePrice === '' ? null : Number(f.salePrice), location: f.location.trim() || null, notes: f.notes.trim() || null }
+      if (podeCusto) corpo.cost = f.cost === '' ? null : Number(f.cost)
+      if (!item && lerQtd(f.qty)) corpo.qty = lerQtd(f.qty)
+      const r = await api(item ? `/api/v1/stock/items/${item.id}` : '/api/v1/stock/items', { method: item ? 'PATCH' : 'POST', body: JSON.stringify(corpo) })
+      onSaved(r.item)
+    } catch (e: any) { setErro(e?.message || 'Não foi possível guardar o artigo.') }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="mdl-form stk-form">
+      <div className="mdl-form-head">{item ? 'Mudar o artigo' : 'Artigo novo'}</div>
+      <div className="stk-form-2">
+        <div><label className="fl" htmlFor="stk-sku">Referência</label><input id="stk-sku" value={f.sku} maxLength={60} onChange={e => p('sku', e.target.value)} placeholder="ex.: FB928/20" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus={!item} /></div>
+        <div><label className="fl" htmlFor="stk-marca">Marca <span className="opt-tag">opcional</span></label><input id="stk-marca" value={f.brand} maxLength={80} onChange={e => p('brand', e.target.value)} placeholder="ex.: BMC" /></div>
+      </div>
+      <label className="fl" htmlFor="stk-nome">Nome</label>
+      <input id="stk-nome" value={f.name} maxLength={160} onChange={e => p('name', e.target.value)} placeholder="ex.: Filtro de ar BMW 320d F30" />
+      <div className="stk-form-2">
+        <div><label className="fl" htmlFor="stk-preco">Preço de venda, sem IVA</label><MoneyInput id="stk-preco" value={f.salePrice} onChange={v => p('salePrice', v)} /></div>
+        {podeCusto && <div><label className="fl" htmlFor="stk-custo">Custo <span className="opt-tag">só tu vês</span></label><MoneyInput id="stk-custo" value={f.cost} onChange={v => p('cost', v)} /></div>}
+      </div>
+      <div className="stk-form-2">
+        <div><label className="fl" htmlFor="stk-un">Unidade</label><input id="stk-un" value={f.unit} maxLength={12} onChange={e => p('unit', e.target.value)} placeholder="un, L, m, par" autoCapitalize="off" /></div>
+        {!item && <div><label className="fl" htmlFor="stk-qtd">Quantos há agora</label><input id="stk-qtd" type="text" inputMode="decimal" value={f.qty} onChange={e => p('qty', soQtd(e.target.value))} placeholder="0" /></div>}
+      </div>
+      <label className="fl" htmlFor="stk-onde">Onde está <span className="opt-tag">opcional</span></label>
+      <input id="stk-onde" value={f.location} maxLength={80} onChange={e => p('location', e.target.value)} placeholder="ex.: prateleira A2" />
+      <label className="fl" htmlFor="stk-notas">Notas <span className="opt-tag">opcional</span></label>
+      <textarea id="stk-notas" rows={2} value={f.notes} maxLength={500} onChange={e => p('notes', e.target.value)} placeholder="ex.: serve em BMW 320d e 330d (F30)" />
+      {item && <p className="hint">A quantidade não se escreve aqui: muda com as entradas, as peças que vão para os carros e as contagens.</p>}
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      <div className="wf-nav">
+        <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button>
+        <button type="button" className="btn-primary stk-guardar" disabled={busy || !pronto} onClick={guardar}>{busy ? 'A guardar…' : 'Guardar'}</button>
+      </div>
+    </div>
+  )
+}
+
+// Um artigo: o que há, o preço, onde está, e a história dos movimentos. O dono dá entrada, conta e muda o artigo.
+function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boolean) => void; onOpenCar: (id: string) => void }) {
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
+  const [modo, setModo] = useState<null | 'entrada' | 'contagem' | 'editar'>(null)
+  const [f, setF] = useState<any>({ qty: '', cost: '', note: '' })
+  const [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState<any>(null)
+  const mudou = useRef(false)
+  const op = useRef(novoOpId())
+  const carregar = () => api(`/api/v1/stock/items/${id}`).then(r => { setD(r); setErro(null) }).catch((e: any) => setErro(e?.message || 'Não foi possível abrir o artigo.'))
+  useEffect(() => { carregar() }, [id])
+  const abrir = (m: 'entrada' | 'contagem' | 'editar') => { setModo(m); setMsg(null); op.current = novoOpId(); setF({ qty: m === 'contagem' && d ? fmtQtd(Math.max(d.item.qty, 0)) : '', cost: '', note: '' }) }
+  const it = d?.item
+  const qtd = lerQtd(f.qty)
+  const mover = async () => {
+    if (!it || qtd == null) return
+    setBusy(true)
+    try {
+      const corpo: any = modo === 'entrada' ? { kind: 'in', qty: qtd, note: f.note.trim() || null, opId: op.current } : { kind: 'count', counted: qtd, note: f.note.trim() || null, opId: op.current }
+      if (modo === 'entrada' && d.canCost && f.cost !== '') corpo.unitCost = Number(f.cost)
+      const r = await api(`/api/v1/stock/items/${id}/moves`, { method: 'POST', body: JSON.stringify(corpo) })
+      mudou.current = true; setModo(null)
+      setMsg({ kind: 'ok', text: modo === 'entrada' ? `Entrada registada. Há ${fmtQtd(r.qty)} ${it.unit}.` : r.unchanged ? 'A contagem bate com o sistema: não mudou nada.' : `Contagem registada: ${r.difference > 0 ? '+' : '−'}${fmtQtd(Math.abs(r.difference))} ${it.unit}. Há ${fmtQtd(r.qty)} ${it.unit}.` })
+      await carregar()
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível registar.' }) }
+    finally { setBusy(false) }
+  }
+  const activar = async (active: boolean) => {
+    try { await api(`/api/v1/stock/items/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) }); mudou.current = true; setMsg({ kind: 'ok', text: active ? 'Artigo activo outra vez.' : 'Artigo desactivado: deixa de aparecer nas procuras.' }); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível mudar o artigo.' }) }
+  }
+  const apagar = async () => {
+    try { await api(`/api/v1/stock/items/${id}`, { method: 'DELETE' }); onBack(true) }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível apagar o artigo.' }) }
+  }
+  if (erro && !d) return <main className="reception stock"><button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(mudou.current)}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button><div className="banner err" role="alert">{erro}</div></main>
+  if (!d) return <main className="reception stock"><p className="empty">A carregar…</p></main>
+  const dif = modo === 'contagem' && qtd != null ? Math.round((qtd - it.qty) * 1000) / 1000 : null
+  return (
+    <main className="reception stock stk-artigo">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(mudou.current)}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="stk-art-topo">
+        <h1>{it.name}</h1>
+        <p>{[it.sku, it.brand].filter(Boolean).join(' · ')}{!it.active && <span className="stk-off"> · desactivado</span>}</p>
+      </div>
+      <Banner msg={msg} onClose={() => setMsg(null)} />
+      <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
+      <dl className="stk-ficha">
+        <div className="g"><dt>Há agora</dt><dd className={it.qty < 0 ? 'neg' : ''}>{fmtQtd(it.qty)} {it.unit}</dd>{it.qty < 0 && <small>Saiu mais do que o sistema tinha. Conta o que há e regista a contagem.</small>}</div>
+        <div><dt>Preço de venda</dt><dd>{it.salePrice != null ? fmtMT(it.salePrice) : 'Sem preço'}</dd>{it.salePrice != null && <small>sem IVA{d.vatRate > 0 ? ` · ${fmtMT(comIva(it.salePrice, d.vatRate))} com IVA` : ''}</small>}</div>
+        {d.canCost && <div><dt>Custo <span className="opt-tag">só tu vês</span></dt><dd>{it.cost != null ? fmtMT(it.cost) : 'Sem custo'}</dd>{it.cost != null && it.qty > 0 && <small>{fmtMT(it.qty * it.cost)} em stock</small>}</div>}
+        {it.location && <div><dt>Onde está</dt><dd className="t">{it.location}</dd></div>}
+      </dl>
+      {it.notes && <p className="stk-notas">{it.notes}</p>}
+      {d.onCars.length > 0 && (
+        <div className="stk-emcarros">
+          <span>Em carros que ainda cá estão:</span>
+          {d.onCars.map((c: any) => <button key={c.id} type="button" className="stk-carro" onClick={() => onOpenCar(c.id)}>{c.plate || c.number} · {fmtQtd(c.qty)} {it.unit}</button>)}
+        </div>
+      )}
+      {d.canManage && !modo && (
+        <div className="stk-acoes">
+          <button type="button" className="btn-primary" onClick={() => abrir('entrada')}><i className="ti ti-package-import" aria-hidden="true"></i> Chegou mercadoria</button>
+          <button type="button" className="btn-ghost" onClick={() => abrir('contagem')}><i className="ti ti-list-check" aria-hidden="true"></i> Contagem</button>
+          <button type="button" className="btn-ghost" onClick={() => abrir('editar')}><i className="ti ti-pencil" aria-hidden="true"></i> Mudar</button>
+        </div>
+      )}
+      {modo === 'editar' && (
+        <>
+          <StockForm item={it} podeCusto={!!d.canCost} onClose={() => setModo(null)} onSaved={() => { mudou.current = true; setModo(null); setMsg({ kind: 'ok', text: 'Artigo guardado.' }); carregar() }} />
+          <div className="stk-perigo">
+            <button type="button" className="btn-ghost" onClick={() => activar(!it.active)}>{it.active ? 'Desactivar o artigo' : 'Voltar a activar'}</button>
+            {d.moves.length === 0 && <button type="button" className="btn-ghost danger" onClick={() => setAsk({ text: `Apagar ${it.name}?`, detail: 'O artigo ainda não tem movimentos, por isso pode ser apagado de vez.', yes: 'Apagar', danger: true, run: apagar })}>Apagar</button>}
+          </div>
+        </>
+      )}
+      {(modo === 'entrada' || modo === 'contagem') && (
+        <div className="mdl-form stk-form">
+          <div className="mdl-form-head">{modo === 'entrada' ? 'Chegou mercadoria' : 'Contagem'}</div>
+          <p className="hint">{modo === 'entrada' ? `A quantidade soma-se à que há.${d.canCost ? ' Se escreveres o custo, fica como o custo do artigo.' : ''}` : `Conta o que há na prateleira e escreve o número. O sistema diz ${fmtQtd(it.qty)} ${it.unit}; a diferença fica registada.`}</p>
+          <div className="stk-form-2">
+            <div><label className="fl" htmlFor="stk-mov-q">{modo === 'entrada' ? 'Quantas chegaram' : 'Quantas contaste'}</label><input id="stk-mov-q" type="text" inputMode="decimal" value={f.qty} onChange={e => setF({ ...f, qty: soQtd(e.target.value) })} placeholder="0" autoFocus /></div>
+            {modo === 'entrada' && d.canCost && <div><label className="fl" htmlFor="stk-mov-c">Custo por unidade</label><MoneyInput id="stk-mov-c" value={f.cost} onChange={v => setF((x: any) => ({ ...x, cost: v }))} placeholder={it.cost != null ? moneyFromValue(it.cost) : '0,00'} /></div>}
+          </div>
+          {dif != null && <p className={`stk-dif ${dif === 0 ? 'ok' : ''}`}>{dif === 0 ? 'Bate com o sistema.' : `Diferença: ${dif > 0 ? '+' : '−'}${fmtQtd(Math.abs(dif))} ${it.unit} em relação ao sistema.`}</p>}
+          <label className="fl" htmlFor="stk-mov-n">Nota <span className="opt-tag">opcional</span></label>
+          <input id="stk-mov-n" value={f.note} maxLength={200} onChange={e => setF({ ...f, note: e.target.value })} placeholder={modo === 'entrada' ? 'ex.: factura 123 da BMC' : 'ex.: contagem do fim do mês'} />
+          <div className="wf-nav">
+            <button type="button" className="btn-ghost" onClick={() => setModo(null)} disabled={busy}>Cancelar</button>
+            <button type="button" className="btn-primary stk-guardar" disabled={busy || qtd == null || (modo === 'entrada' && !(qtd > 0))} onClick={mover}>{busy ? 'A guardar…' : modo === 'entrada' ? 'Registar entrada' : 'Registar contagem'}</button>
+          </div>
+        </div>
+      )}
+      <h2 className="sec-title stk-h2">Movimentos</h2>
+      {d.moves.length === 0 && <p className="hint">Ainda não houve movimentos neste artigo.</p>}
+      {d.moves.length > 0 && (
+        <div className="stk-movs">
+          {d.moves.map((m: any) => (
+            <div key={m.id} className="stk-mov">
+              <span className={`stk-mov-q ${m.qty < 0 ? 'sai' : 'entra'}`}>{m.qty > 0 ? '+' : '−'}{fmtQtd(Math.abs(m.qty))}</span>
+              <span className="stk-mov-t">
+                <strong>{m.label}{m.car && <> · <button type="button" className="stk-mov-carro" onClick={() => onOpenCar(m.car.id)}>{m.car.plate || m.car.number}</button></>}</strong>
+                <small>{dataHoraPt(m.at)}{m.by ? ` · ${m.by}` : ''}{m.note ? ` · ${m.note}` : ''}{m.unitCost != null && m.kind === 'in' ? ` · custo ${fmtMT(m.unitCost)}` : ''}</small>
+              </span>
+            </div>
+          ))}
+          {d.moves.length >= 60 && <p className="hint">Estão aqui os 60 movimentos mais recentes.</p>}
+        </div>
+      )}
+    </main>
+  )
+}
+
+// Colar a lista de artigos de uma folha de cálculo (só quem gere o stock).
+function StockColar({ onBack }: { onBack: (feito?: string) => void }) {
+  const [texto, setTexto] = useState('')
+  const [lido, setLido] = useState<any>(null)          // { rows, erros, titulos, colunas, ensaio }
+  const [busy, setBusy] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const limpar = (r: any) => { const { _linha, ...resto } = r; return resto }
+  const ler = async () => {
+    setErro(null)
+    const r = lerArtigosColados(texto)
+    if (!r.rows.length) { setLido({ ...r, ensaio: null }); return }
+    setBusy(true)
+    try {
+      const e = await api('/api/v1/stock/import', { method: 'POST', body: JSON.stringify({ rows: r.rows.map(limpar), dryRun: true }) })
+      setLido({ ...r, ensaio: e, erros: [...r.erros, ...(e.errors || []).map((x: any) => `Linha ${r.rows[x.row - 1]?._linha ?? x.row}: ${x.error}.`)] })
+    } catch (e: any) { setErro(e?.message || 'Não foi possível ler os artigos.') }
+    finally { setBusy(false) }
+  }
+  const guardar = async () => {
+    setBusy(true); setErro(null)
+    try {
+      const r = await api('/api/v1/stock/import', { method: 'POST', body: JSON.stringify({ rows: lido.rows.map(limpar) }) })
+      const partes = [r.created ? (r.created === 1 ? '1 artigo novo' : `${r.created} artigos novos`) : '', r.updated ? (r.updated === 1 ? '1 actualizado' : `${r.updated} actualizados`) : ''].filter(Boolean)
+      onBack(`Guardado: ${partes.join(' e ')}.`)
+    } catch (e: any) { setErro(e?.message || 'Não foi possível guardar os artigos.') }
+    finally { setBusy(false) }
+  }
+  const e = lido?.ensaio, NOMES: Record<string, string> = { sku: 'referência', name: 'nome', brand: 'marca', salePrice: 'preço de venda', cost: 'custo', qty: 'quantidade', location: 'onde está', unit: 'unidade', notes: 'notas' }
+  const bom = e && e.ok && lido.erros.length === 0
+  return (
+    <main className="reception stock stk-colar">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack()}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="page-head"><h1>Colar artigos</h1></div>
+      <p className="hint">Copia as células da tua folha de cálculo e cola aqui, uma linha por artigo. Se a primeira linha tiver os títulos das colunas (Referência, Nome, Marca, Preço, Custo, Quantidade…), a ordem não importa. Sem títulos, a ordem é: referência, nome, marca, preço de venda, custo, quantidade, onde está.</p>
+      <textarea id="stk-colar-txt" rows={9} value={texto} onChange={ev => { setTexto(ev.target.value); setLido(null) }} aria-label="Artigos copiados da folha de cálculo" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+        placeholder={'Referência;Nome;Marca;Preço;Custo;Quantidade\nFB928/20;Filtro de ar BMW 320d;BMC;4500;2800;3'} />
+      {!lido && <button type="button" className="btn-primary stk-ler" onClick={ler} disabled={busy || !texto.trim()}>{busy ? 'A ler…' : 'Ler o que colei'}</button>}
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {lido && (
+        <div className="stk-lido">
+          {lido.rows.length > 0 && e && (
+            <div className="stk-lido-res" role="status">
+              <strong>{lido.rows.length === 1 ? '1 artigo lido' : `${lido.rows.length} artigos lidos`}</strong>
+              <ul>
+                {e.created > 0 && <li>{e.created === 1 ? '1 é novo' : `${e.created} são novos`}{e.withQty > 0 ? ` (${e.withQty === 1 ? '1 entra já com quantidade' : `${e.withQty} entram já com quantidade`})` : ''}.</li>}
+                {e.updated > 0 && <li>{e.updated === 1 ? '1 já existe: actualiza-se o que vier preenchido' : `${e.updated} já existem: actualiza-se o que vier preenchido`}.{e.qtyIgnored > 0 ? ' A quantidade destes não mexe: para isso há «Chegou mercadoria» e «Contagem», em cada artigo.' : ''}</li>}
+                <li>Colunas lidas: {lido.colunas.map((c: string) => NOMES[c] || c).join(', ')}{lido.titulos ? ' (pelos títulos)' : ' (pela ordem habitual)'}.</li>
+              </ul>
+            </div>
+          )}
+          {lido.rows.length > 0 && (
+            <div className="sa-rolo stk-previa">
+              <table>
+                <thead><tr><th scope="col">Referência</th><th scope="col">Nome</th><th scope="col">Preço</th>{lido.colunas.includes('cost') && <th scope="col">Custo</th>}<th scope="col">Qtd.</th></tr></thead>
+                <tbody>
+                  {lido.rows.slice(0, 6).map((r: any) => <tr key={r._linha}><td>{r.sku}</td><td>{r.name || '—'}</td><td>{r.salePrice != null ? moneyFromValue(r.salePrice) : '—'}</td>{lido.colunas.includes('cost') && <td>{r.cost != null ? moneyFromValue(r.cost) : '—'}</td>}<td>{r.qty != null ? fmtQtd(r.qty) : '—'}</td></tr>)}
+                </tbody>
+              </table>
+              {lido.rows.length > 6 && <p className="hint">E mais {lido.rows.length - 6}.</p>}
+            </div>
+          )}
+          {lido.erros.length > 0 && <ul className="sa-colar-avisos" role="alert">{lido.erros.slice(0, 8).map((a: string, i: number) => <li key={i}>{a}</li>)}{lido.erros.length > 8 && <li>E mais {lido.erros.length - 8} {lido.erros.length - 8 === 1 ? 'linha' : 'linhas'} com erro.</li>}</ul>}
+          {lido.rows.length === 0 && lido.erros.length === 0 && <ul className="sa-colar-avisos" role="alert"><li>Não encontrei artigos no que colaste.</li></ul>}
+          {lido.erros.length > 0 && lido.rows.length > 0 && <p className="hint">Corrige as linhas com erro na caixa de cima e lê outra vez: só se grava quando estiver tudo certo.</p>}
+          <div className="wf-nav">
+            <button type="button" className="btn-ghost" onClick={() => setLido(null)} disabled={busy}>Voltar a colar</button>
+            {bom && <button type="button" className="btn-primary stk-guardar" onClick={guardar} disabled={busy}>{busy ? 'A guardar…' : lido.rows.length === 1 ? 'Guardar 1 artigo' : `Guardar ${lido.rows.length} artigos`}</button>}
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
+
+// O que saiu do stock para os carros (só o dono): para onde foi cada peça, quem a tirou e se foi cobrada.
+const SAIDA_VER: Record<string, string> = {
+  sem_preco: 'Sem preço no orçamento',
+  nao_feito: 'O serviço foi dado como não feito: a peça não entra na conta',
+  depois_de_pago: 'Juntou-se depois de o pagamento estar confirmado: não foi cobrada',
+  arquivado: 'O carro foi arquivado',
+}
+const SAIDA_ESTADO: Record<string, [string, string]> = { pago: ['Paga', 'ok'], por_cobrar: ['Por cobrar', 'esp'], oferta: ['Oferta', 'cz'], nao_cobrada: ['Não cobrada', 'mal'] }
+function StockSaidas({ onBack, onOpenCar, onOpenItem }: { onBack: () => void; onOpenCar: (id: string) => void; onOpenItem: (id: string) => void }) {
+  const [dias, setDias] = useState(90)
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  useEffect(() => { setD(null); setErro(null); api(`/api/v1/stock/outputs?days=${dias}`).then(setD).catch((e: any) => setErro(e?.message || 'Não foi possível carregar o que saiu.')) }, [dias])
+  const ver: any[] = (d?.rows || []).filter((r: any) => r.attention), resto: any[] = (d?.rows || []).filter((r: any) => !r.attention), t = d?.totals
+  const linha = (r: any) => (
+    <div key={r.id} className={`stk-saida ${r.attention ? 'ver' : ''}`}>
+      <div className="stk-saida-1">
+        <button type="button" className="stk-saida-n" onClick={() => onOpenItem(r.itemId)}>{r.label}</button>
+        <strong>{r.price != null ? fmtMT(r.price) : '—'}</strong>
+      </div>
+      <div className="stk-saida-2">
+        <span>{fmtQtd(r.qty)} {r.unit}{r.unitPrice != null && r.qty !== 1 ? ` × ${fmtMT(r.unitPrice)}` : ''} · {r.sku}</span>
+        {!r.attention && <span className={`stk-est ${SAIDA_ESTADO[r.state]?.[1] || ''}`}>{SAIDA_ESTADO[r.state]?.[0] || r.state}</span>}
+      </div>
+      <div className="stk-saida-3">
+        <button type="button" className="stk-mov-carro" onClick={() => onOpenCar(r.car.id)}>{r.car.plate || r.car.number}</button>
+        <span>{[r.car.name, r.service].filter(Boolean).join(' · ')}</span>
+      </div>
+      <div className="stk-saida-4">{dataHoraPt(r.at)}{r.by ? ` · ${r.by}` : ''}{r.extra ? ' · junta depois de o orçamento ser aprovado' : ''}</div>
+      {(r.attention || r.reason) && <div className="stk-saida-pq"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {SAIDA_VER[r.attention || r.reason]}{r.attention ? '. Abre o carro para resolver.' : '.'}</div>}
+    </div>
+  )
+  return (
+    <main className="reception stock stk-saidas">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="page-head"><h1>O que saiu</h1><span className="page-head-sub">para carros</span></div>
+      <div className="list-filters">
+        {[[30, '30 dias'], [90, '90 dias'], [365, '1 ano']].map(([n, l]) => <button key={n} type="button" className={`filter-chip ${dias === n ? 'on' : ''}`} aria-pressed={dias === n} onClick={() => setDias(n as number)}>{l}</button>)}
+      </div>
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && d.rows.length === 0 && <div className="lanc-card stk-vazio"><p><strong>Não saiu nenhuma peça do stock para um carro nos últimos {dias} dias.</strong></p><p className="hint">As peças tiram-se no carro, em cada serviço, com «+ Peça».</p></div>}
+      {d && d.rows.length > 0 && (
+        <>
+          <section className="ct-res stk-totais">
+            <dl className="ct-conta pf-conta dc-conta">
+              <div><dt>Saiu para carros<small>ao preço de venda, sem IVA</small></dt><dd>{fmtMT(t.taken)}</dd></div>
+              <div><dt>Já pago</dt><dd>{fmtMT(t.paid)}</dd></div>
+              <div><dt>Por cobrar<small>em carros que ainda não pagaram</small></dt><dd>{fmtMT(t.toCharge)}</dd></div>
+              {t.offered > 0 && <div><dt>Oferecido<small>peças a zero no orçamento</small></dt><dd>{fmtMT(t.offered)}</dd></div>}
+              {t.notCharged > 0 && <div><dt>Saiu e não se cobrou</dt><dd className="stk-neg">{fmtMT(t.notCharged)}</dd></div>}
+              <div className="tot"><dt>Custo destas peças<small>ao custo de cada artigo</small></dt><dd>{fmtMT(t.cost)}</dd></div>
+            </dl>
+          </section>
+          {ver.length > 0 && (<><h2 className="sec-title stk-h2">Para ver · {ver.length}</h2><div className="stk-saidas-l">{ver.map(linha)}</div></>)}
+          <h2 className="sec-title stk-h2">{ver.length > 0 ? 'As outras' : 'Peças que saíram'} · {resto.length}</h2>
+          {resto.length === 0 ? <p className="hint">Não há mais.</p> : <div className="stk-saidas-l">{resto.map(linha)}</div>}
+          {d.truncated && <p className="hint">Estão aqui as 600 mais recentes.</p>}
+        </>
+      )}
+    </main>
+  )
+}
+
+// As peças de um serviço do carro: o que já lá está e «+ Peça» (do stock, ou escrita à mão para comprar).
+function PecasDoServico({ svc, podeMexer, fechado, onChanged, say }: { svc: any; podeMexer: boolean; fechado: string | null; onChanged: () => void; say: (k: 'err' | 'ok', t: string) => void }) {
+  const podeStock = useSession(s => s.can)('stock:use')
+  const [aberto, setAberto] = useState(false)
+  const [q, setQ] = useState('')
+  const [res, setRes] = useState<any[] | null>(null)
+  const [sel, setSel] = useState<any>(null)
+  const [qtd, setQtd] = useState('1')
+  const [manual, setManual] = useState<{ label: string; qty: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [tirar, setTirar] = useState<string | null>(null)
+  const [edQ, setEdQ] = useState<{ id: string; v: string } | null>(null)
+  const op = useRef(novoOpId())
+  const pedido = useRef(0)
+  const itens: any[] = svc.items || []
+  useEffect(() => {
+    if (!aberto || !podeStock) return
+    const n = ++pedido.current
+    const t = setTimeout(() => {
+      api(`/api/v1/stock/items?limit=8&nosum=1${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`).then(r => { if (n === pedido.current) setRes(r.items || []) }).catch(() => { if (n === pedido.current) setRes([]) })
+    }, q ? 250 : 0)
+    return () => clearTimeout(t)
+  }, [q, aberto])
+  const fechar = () => { setAberto(false); setQ(''); setRes(null); setSel(null); setQtd('1'); setManual(null) }
+  const n = lerQtd(qtd)
+  const doStock = async () => {
+    if (!sel || !(n && n > 0)) return
+    setBusy(true)
+    try {
+      const r = await api(`/api/v1/os/services/${svc.id}/parts`, { method: 'POST', body: JSON.stringify({ stockItemId: sel.id, qty: n, opId: op.current }) })
+      say('ok', `Saiu do stock: ${fmtQtd(n)} ${sel.unit} de ${sel.name}. ${r.negative ? `O sistema ficou com ${fmtQtd(r.onHand)}: o dono fica avisado para contar.` : `Ficam ${fmtQtd(r.onHand)}.`}`)
+      op.current = novoOpId(); fechar(); onChanged()
+    } catch (e: any) { say('err', e?.message || 'Não foi possível tirar a peça do stock. Tenta outra vez.') }
+    finally { setBusy(false) }
+  }
+  const aMao = async () => {
+    if (!manual || !manual.label.trim()) return
+    setBusy(true)
+    try {
+      await api(`/api/v1/os/services/${svc.id}/parts`, { method: 'POST', body: JSON.stringify({ label: manual.label.trim(), qty: lerQtd(manual.qty) || null }) })
+      say('ok', `Peça junta: ${manual.label.trim()}. Fica em «Peças a comprar».`); fechar(); onChanged()
+    } catch (e: any) { say('err', e?.message || 'Não foi possível juntar a peça.') }
+    finally { setBusy(false) }
+  }
+  const tirarPeca = async (it: any) => {
+    setBusy(true)
+    try {
+      const r = await api(`/api/v1/os/items/${it.id}`, { method: 'DELETE' })
+      say('ok', r.returned ? `${it.label} voltou ao stock. Há ${fmtQtd(r.onHand)}.` : `${it.label} saiu da lista.`); setTirar(null); onChanged()
+    } catch (e: any) { say('err', e?.message || 'Não foi possível tirar a peça.') }
+    finally { setBusy(false) }
+  }
+  const mudarQtd = async (it: any) => {
+    const v = lerQtd(edQ?.v || '')
+    if (!(v && v > 0)) return
+    setBusy(true)
+    try { await api(`/api/v1/os/items/${it.id}`, { method: 'PATCH', body: JSON.stringify({ qty: v }) }); setEdQ(null); onChanged() }
+    catch (e: any) { say('err', e?.message || 'Não foi possível mudar a quantidade.') }
+    finally { setBusy(false) }
+  }
+  if (itens.length === 0 && !podeMexer) return null
+  return (
+    <div className="svc-pecas">
+      {itens.length > 0 && (
+        <ul className="svc-pecas-l" aria-label={`Peças de ${svc.type_name}`}>
+          {itens.map((it: any) => (
+            <li key={it.id}>
+              <span className="svc-peca-n">{it.label}<small>{it.stock_item_id ? `do stock · ${it.sku || ''}` : 'a comprar'}</small></span>
+              {edQ && edQ.id === it.id ? (
+                <span className="svc-peca-ed">
+                  <input type="text" inputMode="decimal" aria-label={`Quantidade de ${it.label}`} value={edQ.v} onChange={e => setEdQ({ id: it.id, v: soQtd(e.target.value) })} autoFocus />
+                  <button type="button" className="btn-primary btn-sm" disabled={busy || !(lerQtd(edQ.v) && lerQtd(edQ.v)! > 0)} onClick={() => mudarQtd(it)}>OK</button>
+                  <button type="button" className="btn-icon" aria-label="Cancelar" onClick={() => setEdQ(null)}><i className="ti ti-x" aria-hidden="true"></i></button>
+                </span>
+              ) : tirar === it.id ? (
+                <span className="svc-peca-ed">
+                  <span className="svc-peca-pq">{it.stock_item_id ? 'Volta ao stock?' : 'Tirar?'}</span>
+                  <button type="button" className="btn-ghost btn-sm danger" disabled={busy} onClick={() => tirarPeca(it)}>Sim</button>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setTirar(null)}>Não</button>
+                </span>
+              ) : (
+                <span className="svc-peca-q">
+                  {podeMexer && !fechado
+                    ? <button type="button" className="svc-peca-qb" aria-label={`Mudar a quantidade de ${it.label}`} onClick={() => { setTirar(null); setEdQ({ id: it.id, v: fmtQtd(it.qty ?? 1) }) }}>{it.qty != null ? `${fmtQtd(it.qty)}${it.unit ? ' ' + it.unit : ''}` : '1'}</button>
+                    : <span>{it.qty != null ? `${fmtQtd(it.qty)}${it.unit ? ' ' + it.unit : ''}` : ''}</span>}
+                  {podeMexer && !fechado && <button type="button" className="btn-icon svc-peca-x" aria-label={`Tirar ${it.label}`} onClick={() => { setEdQ(null); setTirar(it.id) }}><i className="ti ti-x" aria-hidden="true"></i></button>}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {podeMexer && !aberto && (fechado
+        ? (itens.length > 0 ? <p className="svc-pecas-fechado">{fechado}</p> : null)
+        : <button type="button" className="svc-peca-mais" onClick={() => { setAberto(true); op.current = novoOpId() }}><i className="ti ti-plus" aria-hidden="true"></i> Peça</button>)}
+      {aberto && (
+        <div className="peca-picker">
+          {podeStock && !manual && !sel && (
+            <>
+              <div className="search-box">
+                <i className="ti ti-search" aria-hidden="true"></i>
+                <input value={q} onChange={e => setQ(e.target.value)} aria-label="Procurar no stock" placeholder="Procurar no stock: referência ou nome" autoFocus autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+              </div>
+              {res && res.length > 0 && (
+                <div className="peca-res-l">
+                  {res.map((it: any) => (
+                    <button key={it.id} type="button" className="peca-res" onClick={() => { setSel(it); setQtd('1'); op.current = novoOpId() }}>
+                      <span><strong>{it.name}</strong><small>{[it.sku, it.brand, it.location].filter(Boolean).join(' · ')}</small></span>
+                      <span><strong className={it.qty <= 0 ? 'zero' : ''}>há {fmtQtd(it.qty)}</strong><small>{it.salePrice != null ? fmtMT(it.salePrice) : 'sem preço'}</small></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {res && res.length === 0 && <p className="hint">{q.trim() ? `Não há nenhum artigo com «${q.trim()}» no stock.` : 'Ainda não há artigos no stock.'}</p>}
+            </>
+          )}
+          {sel && (
+            <div className="peca-sel">
+              <div className="peca-sel-n"><strong>{sel.name}</strong><small>{sel.sku} · há {fmtQtd(sel.qty)} {sel.unit}{sel.location ? ` · ${sel.location}` : ''}</small></div>
+              <label className="fl" htmlFor={`peca-q-${svc.id}`}>Quantas tiras</label>
+              <div className="peca-qtd">
+                <button type="button" className="btn-ghost" aria-label="Menos uma" onClick={() => setQtd(fmtQtd(Math.max((n || 1) - 1, 1)))}><i className="ti ti-minus" aria-hidden="true"></i></button>
+                <input id={`peca-q-${svc.id}`} type="text" inputMode="decimal" value={qtd} onChange={e => setQtd(soQtd(e.target.value))} />
+                <button type="button" className="btn-ghost" aria-label="Mais uma" onClick={() => setQtd(fmtQtd((n || 0) + 1))}><i className="ti ti-plus" aria-hidden="true"></i></button>
+                <span>{sel.unit}</span>
+              </div>
+              {n != null && n > sel.qty && <p className="peca-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i> O sistema diz que {sel.qty > 0 ? `só há ${fmtQtd(sel.qty)}` : 'não há nenhuma'}. Se tens a peça na mão, tira na mesma: fica registado e o dono é avisado para contar.</p>}
+              <div className="wf-nav">
+                <button type="button" className="btn-ghost" onClick={() => setSel(null)} disabled={busy}>Outro artigo</button>
+                <button type="button" className="btn-primary peca-tirar" disabled={busy || !(n && n > 0)} onClick={doStock}>{busy ? 'A registar…' : 'Tirar do stock'}</button>
+              </div>
+            </div>
+          )}
+          {manual && (
+            <div className="peca-sel">
+              <label className="fl" htmlFor={`peca-n-${svc.id}`}>Que peça é</label>
+              <input id={`peca-n-${svc.id}`} value={manual.label} maxLength={160} onChange={e => setManual({ ...manual, label: e.target.value })} placeholder="ex.: disco de travão da frente" autoFocus />
+              <label className="fl" htmlFor={`peca-mq-${svc.id}`}>Quantidade</label>
+              <input id={`peca-mq-${svc.id}`} className="peca-mq" type="text" inputMode="decimal" value={manual.qty} onChange={e => setManual({ ...manual, qty: soQtd(e.target.value) })} placeholder="1" />
+              <p className="hint">Não sai do stock: fica em «Peças a comprar».</p>
+              <div className="wf-nav">
+                <button type="button" className="btn-ghost" onClick={() => setManual(null)} disabled={busy}>Voltar</button>
+                <button type="button" className="btn-primary" disabled={busy || !manual.label.trim()} onClick={aMao}>{busy ? 'A juntar…' : 'Juntar'}</button>
+              </div>
+            </div>
+          )}
+          {!sel && !manual && (
+            <div className="peca-fim">
+              <button type="button" className="lanc-link" onClick={() => setManual({ label: q.trim(), qty: '1' })}>{podeStock ? 'Não está no stock: escrever à mão' : 'Escrever a peça'}</button>
+              <button type="button" className="btn-ghost btn-sm" onClick={fechar}>Fechar</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function App() {
   const token = useSession(s => s.accessToken)
   const checkTimeout = useSession(s => s.checkTimeout)
