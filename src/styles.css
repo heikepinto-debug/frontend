@@ -2811,3 +2811,63 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 /* o título de uma entrada que não subiu não leva o verde de «correu bem» */
 .recusa-box .success-number, .success-box.nao-subiu .success-number { color: var(--ink); font-size: 26px; line-height: 1.2; }
 .recusa-box .success-actions button { min-height: 48px; white-space: normal; line-height: 1.25; }
+
+
+/* ── v126 — lançamentos e carros batem certo ───────────────────────────────── */
+/* «Os dois»: o valor de cada departamento */
+.lanc-split { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--s1); }
+.lanc-split .lanc-nature { margin-top: 0; margin-bottom: 8px; }
+.lanc-split-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.lanc-split-linha label { font-size: 14px; font-weight: 600; color: var(--ink); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lanc-split-campo { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.lanc-split-campo input { width: 132px; min-height: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 15px; }
+.lanc-split-campo span { font-size: 12px; color: var(--ink-3); }
+.lanc-split-soma { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+.lanc-split-soma.bem { color: var(--brand-dark); font-weight: 600; }
+.lanc-split-soma.mal { color: var(--danger); font-weight: 600; }
+/* matrícula escrita à mão que já é de um carro do sistema */
+.lanc-placa-achada { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 9px 11px; border-radius: var(--radius-sm); background: var(--brand-bg); border: 1px solid var(--brand-border); font-size: 12.5px; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.lanc-placa-achada i { color: var(--brand-dark); font-size: 16px; margin-top: 1px; flex-shrink: 0; }
+/* caixa de pagamento do carro: o que já está lançado em Lançamentos */
+.pay-lancado { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--s1); border: 1px solid var(--line-2); font-size: 12.5px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.pay-lancado i { font-size: 16px; margin-top: 1px; flex-shrink: 0; color: var(--ink-3); }
+
+/* ── v126 — arrumação da revisão de 8 Dez ──────────────────────────────────── */
+/* uma sugestão assinalada na entrada tem de se VER assinalada (o visto era branco em fundo branco) */
+.accomp-sug-item.on .chk-box { background: var(--brand); border-color: var(--brand); }
+/* «Esperar pelo carro / Deixar o carro»: o botão herdava a grelha de outro «.seg» e partia o ícone do texto */
+.seg-row > button.seg { display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 44px; padding: 10px 11px;
+  border: 1.5px solid var(--line); border-radius: var(--radius-sm); background: var(--s1); font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: normal; text-align: center; }
+.seg-row > button.seg.on { border-color: var(--brand); background: var(--brand-bg); color: var(--brand-dark); font-weight: 600; }
+/* texto de um visto em linha com negrito lá dentro não se parte em colunas */
+.chk-inline > span { flex: 1; min-width: 0; }
+
+/* ── v126: Saúde da empresa — meses de antes da app (só o dono) ── */
+.sa-tabela tbody th small.sa-de-antes { color: var(--ink-2); }
+/* o lucro de um ano inteiro chega aos milhões: mais pequeno, para caber numa linha no telemóvel */
+.saude-ano .pf-num.longo { font-size: clamp(28px, 8.6vw, 46px); }
+.sa-antes .hint { margin-top: 0; }
+.sa-antes-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.sa-antes-acoes .btn-ghost, .sa-colar-usar { min-height: 44px; border: 1px solid var(--line-2); }
+.sa-antes-ok { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: var(--s1); font-size: 13.5px; color: var(--ink); }
+.sa-colar { margin: 12px 0 4px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: var(--s1); }
+.sa-colar > summary { cursor: pointer; padding: 13px 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.sa-colar[open] { padding-bottom: 12px; }
+.sa-colar textarea { width: 100%; box-sizing: border-box; margin: 10px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; line-height: 1.4; white-space: pre; overflow-x: auto; }
+.sa-colar-avisos { margin: 10px 0 0; padding: 9px 12px 9px 28px; border-radius: 10px; background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; font-size: 13.5px; line-height: 1.45; }
+.sa-ed-mes { margin: 14px 0 0; padding: 0; border: 0; min-width: 0; }
+.sa-ed-mes > legend { padding: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+.sa-ed-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 8px 10px; margin-top: 6px; }
+.sa-ed-campos > div { min-width: 0; }
+/* sem o «MT» dentro do campo: o valor de um mês inteiro (1.234.567,89) tem de caber à vista */
+.sa-ed-campos .money-suffix { display: none; }
+.sa-ed-campos .money-input input { padding-right: 12px; }
+.sa-ed-campos label, .sa-ed-res span { display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--ink-2); }
+.sa-ed-res strong { display: block; padding: 11px 0; font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-ed-nota { margin: 6px 0 0; font-size: 12.5px; color: #8A4B08; }
+.sa-ed-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.sa-ed-total strong { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sa-ed-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.sa-ed-acoes .btn-primary { min-height: 46px; flex: 1 1 160px; justify-content: center; }
+.sa-ed-acoes .btn-ghost { min-height: 46px; border: 1px solid var(--line-2); }
+@media (min-width: 720px) { .sa-ed-campos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

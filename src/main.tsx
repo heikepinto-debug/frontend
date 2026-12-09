@@ -812,6 +812,14 @@ const textoDaRecusa = (e: any, payload?: any): string => {
 
 // Só dígitos: num campo «número» o telemóvel deixava escrever «129.500», que o programa lia como 129,5 —
 // e o servidor recusava a entrada inteira por os quilómetros não serem um número inteiro (v125).
+// (v126) A matrícula como o servidor a compara: só letras e números, em maiúsculas. «abc 123 mc» = «ABC-123-MC».
+const normPlaca = (p: any) => String(p ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+// Divide um valor por N partes ao cêntimo (a última leva o acerto).
+const emPartesIguais = (total: number, n: number): number[] => {
+  if (!(n > 0) || !(total > 0)) return Array(Math.max(0, n)).fill(0)
+  const c = Math.round(total * 100), base = Math.floor(c / n)
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? c - base * (n - 1) : base) / 100)
+}
 const soDigitos = (v: string, max = 9) => String(v || '').replace(/[^0-9]/g, '').slice(0, max)
 const V = {
   // Telemóvel internacional: aceita qualquer país. Só exige dígitos suficientes.
@@ -1646,7 +1654,7 @@ function Reception({ onDone, onBack, resumeDraftId, leadPrefill, onStartPPI }: {
 
           <label className="chk-inline" style={{ marginTop: 18 }}>
             <input type="checkbox" checked={isNonRunner} onChange={e => setIsNonRunner(e.target.checked)} />
-            O carro entrou <strong>sem funcionar</strong> (não arranca / não anda pelos próprios meios)
+            <span>O carro entrou <strong>sem funcionar</strong> (não arranca / não anda pelos próprios meios)</span>
           </label>
           {isNonRunner && (
             <div className="nonrunner-box">
@@ -5340,11 +5348,11 @@ function PaymentPanel({ joId, say, isOwner, onChanged, onEstado }: { joId: strin
             <div className="pay-title">{quitado ? 'Pago' : 'Pagamento'}</div>
             <div className="pay-sub">
               {pago
-                ? <>{info.paidAmount != null ? `${Number(info.paidAmount).toLocaleString('pt-PT')} MT` : ''}{info.paidMethod ? ` · ${METODOS[info.paidMethod] || info.paidMethod}` : ''}{info.paidAt ? ` · ${new Date(info.paidAt).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : ''}</>
-                : quitado ? `Os recebimentos lançados para este carro já cobrem o total (${Number(info.total).toLocaleString('pt-PT')} MT)`
+                ? <>{info.paidAmount != null ? fmtMT(info.paidAmount) : ''}{info.paidMethod ? ` · ${METODOS[info.paidMethod] || info.paidMethod}` : ''}{info.paidAt ? ` · ${new Date(info.paidAt).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' })}` : ''}</>
+                : quitado ? `Os recebimentos lançados para este carro já cobrem o total (${fmtMT(info.total)})`
                 : info.total > 0
-                  ? (info.received > 0 ? `Falta pagar: ${Number(info.missing).toLocaleString('pt-PT')} MT · já recebido ${Number(info.received).toLocaleString('pt-PT')} de ${Number(info.total).toLocaleString('pt-PT')} MT`
-                    : `Total a pagar: ${Number(info.total).toLocaleString('pt-PT')} MT${Number(info.workshopVatRate) > 0 && !info.chargeVat ? ' (sem IVA)' : ''}`)
+                  ? (info.received > 0 ? `Falta pagar: ${fmtMT(info.missing)} · já recebido ${fmtMT(info.received)} de ${fmtMT(info.total)}`
+                    : `Total a pagar: ${fmtMT(info.total)}${info.totalFrom !== 'ledger' && Number(info.workshopVatRate) > 0 && !info.chargeVat ? ' (sem IVA)' : ''}`)
                   : 'Sem valor no orçamento ainda'}
             </div>
           </div>
@@ -5352,6 +5360,15 @@ function PaymentPanel({ joId, say, isOwner, onChanged, onEstado }: { joId: strin
         {!quitado && !open && <button className="btn-primary btn-sm pay-abrir" onClick={() => { setOpen(true); setAut(null) }}>Confirmar pagamento</button>}
         {pago && isOwner && <button className="btn-ghost btn-sm" onClick={desmarcar} disabled={busy}>Desmarcar</button>}
       </div>
+      {/* (v126) O que já está lançado para este carro em Lançamentos: é a mesma dívida, não se pede outra vez */}
+      {!quitado && Number(info.pendingLaunched) > 0 && (
+        <div className="pay-lancado" role="note">
+          <i className="ti ti-receipt" aria-hidden="true"></i>
+          <span>{info.totalFrom === 'ledger' ? 'O valor vem do que está lançado para este carro em Lançamentos' : `Já estão lançados ${fmtMT(info.pendingLaunched)} para este carro em Lançamentos`}
+            {' '}como <strong>por receber</strong>{info.pendingSince ? ` (desde ${new Date(info.pendingSince + 'T12:00:00').toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })})` : ''}.
+            {' '}Ao confirmar o pagamento, {Number(info.pendingCount) > 1 ? 'esses lançamentos ficam recebidos' : 'esse lançamento fica recebido'}: não se lança outra vez.</span>
+        </div>
+      )}
       {/* Sem pagamento, o carro só sai com autorização do dono (v122) */}
       {!quitado && info.unpaidOk && (
         <div className="pay-aut on" role="status">
@@ -5979,7 +5996,8 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
   const hoje = dataLocal()
   const vazio = { entryDate: hoje, flow: 'cost', neutralDir: 'out', categoryId: '', extraCategoryIds: [] as string[], departmentId: '', isTransversal: !dono, alvo: 'shop',
     paymentMethod: dono ? 'bank' : 'cash', amount: '', description: '', counterparty: '', plate: '', make: '', model: '', engine: '',
-    jobOrderId: '', carLabel: '', isOpen: false, dueDate: '', vatIncluded: false, spreadMonths: '' }
+    jobOrderId: '', carLabel: '', isOpen: false, dueDate: '', vatIncluded: false, spreadMonths: '',
+    split: false, parts: {} as Record<string, string> }      // (v126) «Os dois»: o valor dividido pelos departamentos do carro
   const rotuloCarro = (c: any) => [c.plate, [c.brand, c.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') || c.number || 'Carro'
   // Ponto de partida: o que ficou na memória (se ainda vale). A corrigir um lançamento ou vindo de um carro, não.
   const deMemoria = (): { f: any; manual: boolean } => {
@@ -6090,8 +6108,40 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
   const temCarro = !neutral && f.alvo === 'car'
   // O que fica à vista por cima do valor: para que carro se está a lançar e, se não for hoje, com que data.
   const carroTxt = !temCarro ? '' : f.jobOrderId ? (f.carLabel || 'Carro escolhido') : manual ? [f.plate, [f.make, f.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') : ''
-  const deptTxt = temCarro && deptsCarro.length > 1 ? (deptsCarro.find((d: any) => d.id === f.departmentId)?.name || '') : ''
+  // (v126) «Os dois»: um lançamento de um carro dividido pelos departamentos que trabalham em carros. Cada parte
+  // pode levar o seu valor; as que ficarem por escrever repartem por igual o que sobra (sem escrever nada: metade a
+  // cada um). «0» tira um departamento da divisão. Só ao lançar: depois, cada parte é um lançamento e corrige-se por si.
+  const dividir = temCarro && !editId && deptsCarro.length > 1 && !!f.split
+  const numero = (t: any) => { const x = parseFloat(String(t ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(x) ? null : x }
+  const valorTotal = numero(f.amount) || 0
+  const partes: { id: string; name: string; escrito: boolean; valor: number }[] = (() => {
+    if (!dividir) return []
+    const escritas = deptsCarro.map((d: any) => ({ d, v: numero((f.parts || {})[d.id]) }))
+    const soma = escritas.reduce((a: number, x: any) => a + (x.v ?? 0), 0)
+    const livres = escritas.filter((x: any) => x.v == null)
+    const resto = emPartesIguais(Math.max(0, Math.round((valorTotal - soma) * 100) / 100), livres.length)
+    let k = 0
+    return escritas.map((x: any) => ({ id: x.d.id, name: x.d.name, escrito: x.v != null, valor: x.v != null ? x.v : (resto[k++] || 0) }))
+  })()
+  const somaPartes = Math.round(partes.reduce((a, x) => a + x.valor, 0) * 100) / 100
+  const partesBoas = partes.filter(x => x.valor > 0.004)
+  const difPartes = Math.round((valorTotal - somaPartes) * 100) / 100
+  const deptTxt = dividir ? partesBoas.map(x => x.name).join(' + ')
+    : temCarro && deptsCarro.length > 1 ? (deptsCarro.find((d: any) => d.id === f.departmentId)?.name || '') : ''
   const outroDia = f.entryDate !== hoje
+  // (v126) Matrícula escrita à mão: se já há um carro com ela no sistema (escrita de que maneira for), diz-se qual é
+  // antes de guardar — o servidor liga o lançamento a esse carro.
+  const [carroDaPlaca, setCarroDaPlaca] = useState<any>(null)
+  useEffect(() => {
+    setCarroDaPlaca(null)
+    if (!temCarro || f.jobOrderId || !manual || normPlaca(f.plate).length < 4) return
+    let vivo = true
+    const t = setTimeout(() => {
+      api(`/api/v1/ledger/car-by-plate?plate=${encodeURIComponent(f.plate)}&date=${encodeURIComponent(f.entryDate || '')}`)
+        .then(r => { if (vivo) setCarroDaPlaca(r?.car || null) }).catch(() => {})
+    }, 350)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [f.plate, f.entryDate, manual, temCarro, f.jobOrderId])
 
   const paraCarro = (extra: any = {}) => setF((p: any) => {
     const actual = deptsCarro.find((d: any) => d.id === p.departmentId)
@@ -6121,7 +6171,7 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
   const recentes: any[] = []
   for (const r of todos) {
     if (!(r.job_order_id || r.plate || r.make || r.model)) continue
-    const k = r.job_order_id || [r.plate, r.make, r.model].map((x: any) => String(x || '').trim().toLowerCase()).join('|')
+    const k = r.job_order_id || (normPlaca(r.plate) ? `p:${normPlaca(r.plate)}` : [r.make, r.model].map((x: any) => String(x || '').trim().toLowerCase()).join('|'))
     if (recentes.some(x => x.k === k)) continue
     recentes.push({ k, jobOrderId: r.job_order_id || '', plate: r.plate || '', make: r.make || '', model: r.model || '', engine: r.engine || '', departmentId: r.department_id || '' })
     if (recentes.length >= 4) break
@@ -6170,13 +6220,17 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
     if (isNaN(val) || val <= 0) { setMsg({ kind: 'err', text: 'Escreve o valor.', junto: true }); return }
     if (!f.categoryId) { setMsg({ kind: 'err', text: 'Escolhe a categoria.', junto: true }); return }
     if (temCarro && !f.jobOrderId && !(manual && (f.plate || f.make || f.model))) { setMsg({ kind: 'err', text: 'Escolhe o carro (ou muda para "A oficina").', junto: true }); return }
-    if (!neutral && !f.isTransversal && !f.departmentId) { setMsg({ kind: 'err', text: temCarro ? 'Escolhe o departamento do carro.' : 'Escolhe o departamento (ou "Toda a oficina").', junto: true }); return }
+    if (dividir) {
+      if (partesBoas.length < 2) { setMsg({ kind: 'err', text: 'Para dividir, pelo menos dois departamentos têm de ficar com uma parte.', junto: true }); return }
+      if (Math.abs(difPartes) > 0.009) { setMsg({ kind: 'err', text: difPartes > 0 ? `As partes somam ${fmtMT(somaPartes)}: faltam ${fmtMT(difPartes)} para os ${fmtMT(val)}.` : `As partes somam ${fmtMT(somaPartes)}: passam ${fmtMT(-difPartes)} dos ${fmtMT(val)}.`, junto: true }); return }
+    } else if (!neutral && !f.isTransversal && !f.departmentId) { setMsg({ kind: 'err', text: temCarro ? 'Escolhe o departamento do carro.' : 'Escolhe o departamento (ou "Toda a oficina").', junto: true }); return }
     const entra = f.flow === 'revenue' || (neutral && f.neutralDir === 'in')
     setBusy(true); setMsg(null)
     try {
       const r = await api(editId ? `/api/v1/ledger/${editId}` : '/api/v1/ledger', { method: editId ? 'PATCH' : 'POST', body: JSON.stringify({
         entryDate: f.entryDate, categoryId: f.categoryId, extraCategoryIds: variasCats ? (f.extraCategoryIds || []) : [],
-        departmentId: neutral || f.isTransversal ? null : f.departmentId, isTransversal: !neutral && f.isTransversal,
+        departmentId: neutral || f.isTransversal ? null : dividir ? partesBoas[0].id : f.departmentId, isTransversal: !neutral && f.isTransversal,
+        ...(dividir ? { split: partesBoas.map(x => ({ departmentId: x.id, amount: x.valor })) } : {}),
         paymentMethod: f.paymentMethod || null,
         description: f.description || null, counterparty: f.counterparty || null,
         jobOrderId: temCarro && f.jobOrderId ? f.jobOrderId : null,
@@ -6199,21 +6253,28 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
         linha.onSaved({ id, valor: entra ? val : -val, aviso: avisoFactura, texto: `Lançado: ${nomesEscolhidas.length ? nomesEscolhidas.join(' + ') + ', ' : ''}${fmtMT(val)}.` })
         return
       }
+      // (v126) o servidor ligou o lançamento a um carro pela matrícula: diz-se a qual
+      const ligadoTxt = r?.linkedTo ? ` Ficou ligado ao carro ${r.linkedTo.plate || ''}${r.linkedTo.number ? ` (${r.linkedTo.number})` : ''}.` : ''
       if (editId) {
-        setMsg({ kind, text: 'Alterado.' + avisoFactura }); repor(); loadRecentes(); aoTopo()
+        setMsg({ kind, text: 'Alterado.' + ligadoTxt + avisoFactura }); repor(); loadRecentes(); aoTopo()
         if (editEntry && !avisoFactura) onEditDone?.()
         return
       }
-      setMsg({ kind, text: `Lançado: ${nomesEscolhidas.length ? nomesEscolhidas.join(' + ') + ', ' : ''}${fmtMT(val)}.`
+      const divididoTxt = dividir ? ` Dividido: ${partesBoas.map(x => `${x.name} ${fmtMT(x.valor)}`).join(' + ')}.` : ''
+      setMsg({ kind, text: `Lançado: ${nomesEscolhidas.length ? nomesEscolhidas.join(' + ') + ', ' : ''}${fmtMT(val)}.` + divididoTxt + ligadoTxt
         + (f.isOpen && !neutral ? ` Fica nos pendentes até ser ${entra ? 'recebido' : 'pago'}.` : dono ? '' : ' Fica por confirmar pelo dono.') + avisoFactura })
       // Lançar vários seguidos: o sentido, a data, o destino (carro ou oficina), o meio e o visto do IVA ficam.
       // Limpa-se só o que é de cada lançamento: valor, categoria, descrição, a quem, prazo, factura.
       const seguinte = { ...vazio, flow: f.flow, neutralDir: f.neutralDir, entryDate: f.entryDate, departmentId: f.departmentId,
         isTransversal: f.isTransversal, alvo: f.alvo, paymentMethod: f.paymentMethod, isOpen: false, dueDate: '', vatIncluded: !neutral && !!f.vatIncluded,
-        ...(f.alvo === 'car' ? { jobOrderId: f.jobOrderId, carLabel: f.carLabel, plate: f.plate, make: f.make, model: f.model, engine: f.engine } : {}),
+        split: !!f.split && f.alvo === 'car', parts: {},            // continua dividido para o mesmo carro; os valores de cada parte são de cada lançamento
+        // o carro ligado pela matrícula passa a ser o carro escolhido, para os lançamentos seguintes
+        ...(f.alvo === 'car' ? (r?.linkedTo ? { jobOrderId: r.linkedTo.id, carLabel: rotuloCarro(r.linkedTo), plate: r.linkedTo.plate || f.plate, make: r.linkedTo.brand || f.make, model: r.linkedTo.model || f.model, engine: '' }
+          : { jobOrderId: f.jobOrderId, carLabel: f.carLabel, plate: f.plate, make: f.make, model: f.model, engine: f.engine }) : {}),
         ...(anual && f.flow === 'cost' ? { spreadMonths: f.spreadMonths } : {}) }       // a lançar contas anuais seguidas, os meses ficam
       setF(seguinte); setUltimasCats(catsEscolhidas)
-      if (!anual) guardarMemoriaLancar(memId, seguinte, manual, hoje, true)
+      if (r?.linkedTo) setManual(false)            // a matrícula escrita à mão era de um carro do sistema: passa a ser o carro escolhido
+      if (!anual) guardarMemoriaLancar(memId, seguinte, r?.linkedTo ? false : manual, hoje, true)
       setFoto(null); setTemFactura(false)
       loadRecentes()
       // volta ao cimo, onde estão a confirmação e o valor do próximo; com teclado físico, o cursor já fica no valor
@@ -6353,8 +6414,31 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
             {temCarro && deptsCarro.length > 1 && (
               <div className="chips" style={{ marginTop: 10 }} role="group" aria-label="Departamento">
                 {deptsCarro.map((d: any) => (
-                  <button key={d.id} className={`chip ${f.departmentId === d.id ? 'on' : ''}`} aria-pressed={f.departmentId === d.id} onClick={() => setF({ ...f, departmentId: d.id, isTransversal: false })}>{d.name}</button>
+                  <button key={d.id} className={`chip ${!dividir && f.departmentId === d.id ? 'on' : ''}`} aria-pressed={!dividir && f.departmentId === d.id} onClick={() => setF({ ...f, departmentId: d.id, isTransversal: false, split: false, parts: {} })}>{d.name}</button>
                 ))}
+                {!editId && <button className={`chip lanc-chip-dividir ${dividir ? 'on' : ''}`} aria-pressed={dividir} onClick={() => setF({ ...f, split: true, isTransversal: false, parts: {} })}>{deptsCarro.length === 2 ? 'Os dois' : 'Dividir'}</button>}
+              </div>
+            )}
+            {dividir && (
+              <div className="lanc-split" role="group" aria-label="Valor de cada departamento">
+                <div className="lanc-nature">Quanto é de cada um. Sem escrever nada, {partes.length === 2 ? 'fica metade a cada um' : 'reparte-se por igual'}{partes.length > 2 ? '; «0» deixa um departamento de fora' : ''}.</div>
+                {partes.map(x => (
+                  <div key={x.id} className="lanc-split-linha">
+                    <label htmlFor={`lanc-parte-${x.id}`}>{x.name}</label>
+                    <div className="lanc-split-campo">
+                      <input id={`lanc-parte-${x.id}`} inputMode="decimal" value={(f.parts || {})[x.id] ?? ''} placeholder={valorTotal > 0 ? moneyFromValue(x.valor) : (partes.length === 2 ? 'metade' : 'a sua parte')}
+                        onChange={e => setF({ ...f, parts: { ...(f.parts || {}), [x.id]: e.target.value.replace(/[^0-9.,]/g, '') } })} />
+                      <span aria-hidden="true">MT</span>
+                    </div>
+                  </div>
+                ))}
+                {valorTotal > 0
+                  ? <div className={`lanc-split-soma ${Math.abs(difPartes) > 0.009 || partesBoas.length < 2 ? 'mal' : 'bem'}`} role="status">
+                      {partesBoas.length < 2 ? 'Pelo menos dois departamentos têm de ficar com uma parte.'
+                        : Math.abs(difPartes) <= 0.009 ? `${partesBoas.map(x => `${x.name} ${fmtMT(x.valor)}`).join(' + ')} = ${fmtMT(valorTotal)}`
+                        : difPartes > 0 ? `Faltam ${fmtMT(difPartes)} para os ${fmtMT(valorTotal)}.` : `Passam ${fmtMT(-difPartes)} dos ${fmtMT(valorTotal)}.`}
+                    </div>
+                  : <div className="lanc-split-soma" role="status">Escreve o valor em cima; divide-se aqui.</div>}
               </div>
             )}
             {f.alvo === 'shop' && dono && (
@@ -6384,6 +6468,13 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
                       <div><label className="fl">Marca</label><input value={f.make} onChange={e => setF({ ...f, make: e.target.value })} placeholder="BMW" /></div>
                       <div><label className="fl">Modelo</label><input value={f.model} onChange={e => setF({ ...f, model: e.target.value })} placeholder="120i" /></div>
                     </div>
+                    {carroDaPlaca && (
+                      <div className="lanc-placa-achada" role="status">
+                        <i className="ti ti-link" aria-hidden="true"></i>
+                        <span>Este carro já está no sistema: <strong>{[carroDaPlaca.plate, [carroDaPlaca.brand, carroDaPlaca.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</strong>
+                          {carroDaPlaca.customer ? ` · ${carroDaPlaca.customer}` : ''} · {carroDaPlaca.number}{carroDaPlaca.status === 'delivered' ? ' (já entregue)' : ''}. O lançamento fica ligado a ele.</span>
+                      </div>
+                    )}
                     <button className="lanc-link" onClick={() => { setManual(false); setF({ ...f, plate: '', make: '', model: '', engine: '' }) }}>Escolher um carro da oficina</button>
                   </>
                 ) : (
@@ -7966,12 +8057,13 @@ function SaudeAno({ onContas }: { onContas?: () => void }) {
         <>
           <section className="ct-res sa-heroi">
             <span className="sa-rot">{T.lucroLiquido < 0 ? 'Prejuízo' : 'Lucro líquido'} de {ano}{ultimo && ano === d.thisYear ? `, até ${mesNome(ultimo.month).split(' ')[0].toLowerCase()}` : ''}</span>
-            <strong className={`pf-num ${T.lucroLiquido < 0 ? 'sa-neg' : ''}`}>{sinal(T.lucroLiquido)}</strong>
+            <strong className={`pf-num ${T.lucroLiquido < 0 ? 'sa-neg' : ''} ${sinal(T.lucroLiquido).length >= 15 ? 'longo' : ''}`}>{sinal(T.lucroLiquido)}</strong>
             <p className="sa-sub">Depois de tudo pago, salários incluídos.{T.margem != null ? ` De cada 100 MT recebidos, ${T.lucroLiquido >= 0 ? 'ficaram' : 'perderam-se'} ${String(Math.abs(T.margem)).replace('.', ',')}.` : ''}</p>
             <dl className="ct-conta pf-conta dc-conta">
-              <div><dt>Recebido<small>sem IVA, em {T.mesesComDados === 1 ? '1 mês' : `${T.mesesComDados} meses`}</small></dt><dd>{fmtMT(T.receita)}</dd></div>
+              <div><dt>Recebido<small>{T.mesesAntes > 0 ? `em ${T.mesesComDados === 1 ? '1 mês' : `${T.mesesComDados} meses`}, ${T.mesesAntes} do registo de antes da app` : `sem IVA, em ${T.mesesComDados === 1 ? '1 mês' : `${T.mesesComDados} meses`}`}</small></dt><dd>{fmtMT(T.receita)}</dd></div>
               {T.custosCarros !== 0 && <div><dt>Custos dos carros</dt><dd>{sinal(-T.custosCarros)}</dd></div>}
-              <div><dt>Despesas da oficina, sem salários</dt><dd>{sinal(-T.despesas)}</dd></div>
+              {(T.despesas !== 0 || !(T.custosAntes > 0)) && <div><dt>Despesas da oficina, sem salários</dt><dd>{sinal(-T.despesas)}</dd></div>}
+              {T.custosAntes > 0 && <div><dt>Custos dos meses de antes da app<small>sem salários</small></dt><dd>{sinal(-T.custosAntes)}</dd></div>}
               <div className="tot"><dt>Antes dos salários</dt><dd>{sinal(T.antesSalarios)}</dd></div>
               <div><dt>Salários e bónus</dt><dd>{sinal(-T.pessoal)}</dd></div>
               <div className={`tot final ${T.lucroLiquido < 0 ? 'neg' : 'pos'}`}><dt>{T.lucroLiquido < 0 ? 'Prejuízo' : 'Lucro líquido'}</dt><dd>{sinal(T.lucroLiquido)}</dd></div>
@@ -8001,7 +8093,7 @@ function SaudeAno({ onContas }: { onContas?: () => void }) {
                 <tbody>
                   {ms.filter((m: any) => !comDados.length || m.month >= comDados[0].month).map((m: any) => (
                     <tr key={m.month} className={m.temDados ? '' : 'vazio'}>
-                      <th scope="row">{mesNome(m.month).split(' ')[0]}{m.aCorrer && <small>a correr</small>}</th>
+                      <th scope="row">{mesNome(m.month).split(' ')[0]}{m.aCorrer && <small>a correr</small>}{m.antes && <small className="sa-de-antes">{m.daApp ? 'app + registo anterior' : 'registo anterior'}</small>}</th>
                       <td className={m.lucroLiquido < 0 ? 'sa-neg' : ''}>{sinal(m.lucroLiquido)}</td><td className={m.acumulado < 0 ? 'sa-neg' : ''}><strong>{sinal(m.acumulado)}</strong></td>
                       <td>{fmtMT(m.receita)}</td><td>{sinal(m.antesSalarios)}</td><td>{fmtMT(m.pessoal)}</td>
                     </tr>
@@ -8009,7 +8101,7 @@ function SaudeAno({ onContas }: { onContas?: () => void }) {
                 </tbody>
               </table>
             </div>
-            <p className="hint">Conta o dinheiro que entrou e saiu em cada mês, sem IVA: são os números das Contas do mês, somados.{onContas && <> <button type="button" className="ct-ir-extractos sa-ir" onClick={onContas}>Ver as Contas do mês</button></>}</p>
+            <p className="hint">Conta o dinheiro que entrou e saiu em cada mês, sem IVA: são os números das Contas do mês, somados.{T.mesesAntes > 0 && ' Os meses marcados «registo anterior» são os totais que juntaste de antes da app.'}{onContas && <> <button type="button" className="ct-ir-extractos sa-ir" onClick={onContas}>Ver as Contas do mês</button></>}</p>
           </section>
 
           {ano === d.thisYear && (
@@ -8026,7 +8118,156 @@ function SaudeAno({ onContas }: { onContas?: () => void }) {
           )}
         </>
       )}
+      {d && <MesesDeAntes ano={ano} d={d} onGravado={setD} onAno={setAno} />}
     </main>
+  )
+}
+
+// ── MESES DE ANTES DA APP (v126, só o dono) ──────────────────
+// Quem já tinha as contas noutro sítio (um Excel) junta o total de cada mês: o que se recebeu, os custos sem salários e
+// os salários. Não são lançamentos: só a Saúde da empresa os soma, ao que a app tiver nesse mês.
+const SA_MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+type LinhaAntes = { revenue: string; costs: string; staff: string }
+// Lê o que se colou de uma folha de cálculo: uma linha por mês, com mês, recebido, custos e salários (separados por
+// tabulação, ponto e vírgula ou espaços). Devolve os meses que percebeu e, linha a linha, o que não percebeu.
+function lerMesesColados(texto: string, ano: number, ultimoMes: number): { linhas: Record<number, LinhaAntes>; erros: string[] } {
+  const linhas: Record<number, LinhaAntes> = {}, erros: string[] = []
+  const limpo = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u00a0/g, ' ').trim()
+  const lerMes = (t: string): number | null => {
+    const x = limpo(t)
+    let m = x.match(/^(\d{4})[-/.](\d{1,2})$/); if (m) return Number(m[1]) === ano ? Number(m[2]) : -1
+    m = x.match(/^(\d{1,2})[-/.](\d{4})$/); if (m) return Number(m[2]) === ano ? Number(m[1]) : -1
+    if (/^\d{1,2}$/.test(x)) return Number(x)
+    if (x.replace(/[^a-z]/g, '').length < 3) return null            // sem nome de mês (um número solto não é um mês)
+    const escrito = x.match(/(\d{4})$/)
+    if (escrito && Number(escrito[1]) !== ano) return -1
+    const nome = x.replace(/(\s+de)?[\s/.-]*\d{2,4}$/, '').replace(/[^a-z]/g, '')
+    if (nome.length < 3) return null
+    const i = SA_MESES.findIndex(n => limpo(n).startsWith(nome))
+    return i >= 0 ? i + 1 : null
+  }
+  const lerNum = (t: string | undefined): number | null | 'neg' => {
+    const x = (t || '').replace(/\u00a0/g, ' ').trim().replace(/\s*(mt|mzn|meticais)\.?$/i, '').trim()
+    if (x === '' || x === '-' || x === '—') return 0
+    if (/^[-−(]/.test(x)) return 'neg'
+    if (!/^[\d.,\s]+$/.test(x)) return null
+    const c = moneyCanonical(parseMoneyText(x)); return c === '' ? 0 : Number(c)
+  }
+  const partir = (l: string) => (l.includes('\t') ? l.split('\t') : l.includes(';') ? l.split(';') : l.trim().split(/\s+(?=[\d(−-])/)).map(c => c.trim())
+  let vistas = 0
+  texto.split(/\r?\n/).forEach((bruta, i) => {
+    if (!bruta.trim()) return
+    vistas++
+    const c = partir(bruta), n = i + 1
+    const mes = lerMes(c[0] || '')
+    if (mes == null) {
+      if (vistas === 1 && !c.slice(1).some(v => /\d/.test(v))) return      // a linha dos títulos das colunas
+      erros.push(`Linha ${n}: não percebi o mês «${(c[0] || '').slice(0, 24)}».`); return
+    }
+    if (mes === -1) { erros.push(`Linha ${n}: é de outro ano (aqui é ${ano}).`); return }
+    if (mes < 1 || mes > 12) { erros.push(`Linha ${n}: não há mês ${mes}.`); return }
+    if (mes > ultimoMes) { erros.push(`Linha ${n}: ${SA_MESES[mes - 1]} ainda não chegou.`); return }
+    if (c.length < 3) { erros.push(`Linha ${n}: faltam valores. São quatro colunas: mês, recebido, custos, salários.`); return }
+    const r = lerNum(c[1]), cu = lerNum(c[2]), sa = lerNum(c[3])
+    if (r === 'neg' || cu === 'neg' || sa === 'neg') { erros.push(`Linha ${n}: tem um valor negativo. Os custos e os salários escrevem-se sem sinal de menos.`); return }
+    if (r == null || cu == null || sa == null) { erros.push(`Linha ${n}: tem um valor que não é um número.`); return }
+    if (linhas[mes]) { erros.push(`Linha ${n}: ${SA_MESES[mes - 1]} aparece duas vezes.`); return }
+    linhas[mes] = { revenue: r ? String(r) : '', costs: cu ? String(cu) : '', staff: sa ? String(sa) : '' }
+  })
+  return { linhas, erros }
+}
+function MesesDeAntes({ ano, d, onGravado, onAno }: { ano: number; d: any; onGravado: (novo: any) => void; onAno: (a: number) => void }) {
+  const [ed, setEd] = useState<Record<number, LinhaAntes> | null>(null)
+  const [colado, setColado] = useState('')
+  const [avisos, setAvisos] = useState<string[]>([])
+  const [nota, setNota] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  useEffect(() => { setEd(null); setColado(''); setAvisos([]); setNota(null); setErro(null) }, [ano])
+  const meses: any[] = (d?.months || []).filter((m: any) => !m.futuro)
+  const comAntes = meses.filter(m => m.antes)
+  const sinal = (v: number) => (v < 0 ? '−' : '') + fmtMT(Math.abs(v))
+  const num = (v: string) => Number(v || 0) || 0
+  const vazia: LinhaAntes = { revenue: '', costs: '', staff: '' }
+  const abrir = () => {
+    const e: Record<number, LinhaAntes> = {}
+    meses.forEach((m, i) => { const a = m.antes; e[i + 1] = a ? { revenue: a.receita ? String(a.receita) : '', costs: a.custos ? String(a.custos) : '', staff: a.pessoal ? String(a.pessoal) : '' } : { ...vazia } })
+    setEd(e); setNota(null); setErro(null); setAvisos([]); setColado('')
+  }
+  const por = (k: number, campo: keyof LinhaAntes, v: string) => setEd(cur => ({ ...(cur || {}), [k]: { ...((cur || {})[k] || vazia), [campo]: v } }))
+  const preencher = () => {
+    const r = lerMesesColados(colado, ano, meses.length), n = Object.keys(r.linhas).length
+    // Nada lido e nada para apontar (só texto solto, ou só a linha dos títulos): diz-se na mesma, para o botão não parecer morto.
+    setAvisos(n === 0 && r.erros.length === 0 ? ['Não encontrei nenhum mês no que colaste. Cada linha leva o mês, o recebido, os custos e os salários.'] : r.erros)
+    if (n) { setEd(cur => ({ ...(cur || {}), ...r.linhas })); setNota(`${n === 1 ? '1 mês preenchido' : `${n} meses preenchidos`}. Confere os valores e carrega em Guardar.`) }
+    else setNota(null)
+  }
+  const guardar = async () => {
+    if (!ed) return
+    setBusy(true); setErro(null)
+    try {
+      const months = Object.entries(ed).map(([k, v]) => ({ month: Number(k), revenue: num(v.revenue), costs: num(v.costs), staff: num(v.staff) }))
+      await api('/api/v1/ledger/prior-months', { method: 'PUT', body: JSON.stringify({ year: ano, months }) })
+      const novo = await api(`/api/v1/ledger/year?year=${ano}`)
+      const n = months.filter(m => m.revenue || m.costs || m.staff).length
+      onGravado(novo); setEd(null); setColado(''); setAvisos([])
+      setNota(n ? `Guardado: ${n === 1 ? '1 mês' : `${n} meses`} de ${ano}.` : `Guardado: ${ano} ficou sem meses de antes da app.`)
+    } catch (e: any) { setErro(e?.message || 'Não foi possível guardar. Tenta outra vez.') }
+    finally { setBusy(false) }
+  }
+  const totalGravado = comAntes.reduce((a, m) => a + m.antes.lucro, 0)
+  const totalEd = ed ? Object.values(ed).reduce((a, v) => a + num(v.revenue) - num(v.costs) - num(v.staff), 0) : 0
+  return (
+    <section className="ct-res sa-antes">
+      <h2 className="sec-title">Meses de antes da app</h2>
+      {!ed && (
+        <>
+          <p className="hint">{comAntes.length === 0
+            ? `Se a oficina já tinha as contas de ${ano} noutro sítio (num Excel, por exemplo), junta aqui o total de cada mês. O ano fica completo sem lançar tudo outra vez.`
+            : `${comAntes.length === 1 ? '1 mês' : `${comAntes.length} meses`} de ${ano} ${comAntes.length === 1 ? 'vem' : 'vêm'} do registo de antes da app: ${sinal(totalGravado)} de resultado ao todo.`}</p>
+          {nota && <p className="sa-antes-ok" role="status">{nota}</p>}
+          <div className="sa-antes-acoes">
+            <button type="button" className="btn-ghost sa-antes-abrir" onClick={abrir}>{comAntes.length ? 'Ver ou corrigir' : `Juntar meses de ${ano}`}</button>
+            {ano === d.firstYear && <button type="button" className="btn-ghost sa-antes-recuar" onClick={() => onAno(ano - 1)}>Tenho contas de {ano - 1}</button>}
+          </div>
+        </>
+      )}
+      {ed && (
+        <div className="sa-ed">
+          <p className="hint">Para cada mês: o que a oficina recebeu, os custos (sem salários) e os salários, como estão no teu registo. Um mês que fique vazio não conta.</p>
+          <details className="sa-colar">
+            <summary>Colar de uma folha de cálculo</summary>
+            <p className="hint">Uma linha por mês, com quatro colunas: mês, recebido, custos sem salários e salários. Podes copiar as células do Excel e colar aqui.</p>
+            <textarea id="sa-colar-txt" rows={6} value={colado} onChange={e => setColado(e.target.value)} aria-label="Linhas copiadas da folha de cálculo"
+              placeholder={'Janeiro;150000;90000;40000\nFevereiro;120000;70000;40000'} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
+            <button type="button" className="btn-ghost sa-colar-usar" onClick={preencher} disabled={!colado.trim()}>Preencher os meses</button>
+            {avisos.length > 0 && <ul className="sa-colar-avisos" role="alert">{avisos.slice(0, 6).map((a, i) => <li key={i}>{a}</li>)}{avisos.length > 6 && <li>E mais {avisos.length - 6} {avisos.length - 6 === 1 ? 'linha' : 'linhas'} por ler.</li>}</ul>}
+          </details>
+          {nota && <p className="sa-antes-ok" role="status">{nota}</p>}
+          {meses.map((m, i) => {
+            const k = i + 1, v = ed[k] || vazia, tem = !!(v.revenue || v.costs || v.staff), res = num(v.revenue) - num(v.costs) - num(v.staff)
+            return (
+              <fieldset key={k} className="sa-ed-mes">
+                <legend>{SA_MESES[i]}</legend>
+                <div className="sa-ed-campos">
+                  <div><label htmlFor={`sa-r-${k}`}>Recebido</label><MoneyInput id={`sa-r-${k}`} value={v.revenue} onChange={x => por(k, 'revenue', x)} /></div>
+                  <div><label htmlFor={`sa-c-${k}`}>Custos, sem salários</label><MoneyInput id={`sa-c-${k}`} value={v.costs} onChange={x => por(k, 'costs', x)} /></div>
+                  <div><label htmlFor={`sa-s-${k}`}>Salários</label><MoneyInput id={`sa-s-${k}`} value={v.staff} onChange={x => por(k, 'staff', x)} /></div>
+                  <div className="sa-ed-res"><span>Resultado</span><strong className={res < 0 ? 'sa-neg' : ''}>{tem ? sinal(res) : '—'}</strong></div>
+                </div>
+                {m.daApp && tem && <p className="sa-ed-nota">Este mês também tem contas lançadas na app: as duas somam-se.</p>}
+              </fieldset>
+            )
+          })}
+          <div className="sa-ed-total"><span>Resultado destes meses</span><strong className={totalEd < 0 ? 'sa-neg' : ''}>{sinal(totalEd)}</strong></div>
+          {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+          <div className="sa-ed-acoes">
+            <button type="button" className="btn-primary sa-ed-guardar" onClick={guardar} disabled={busy}>{busy ? 'A guardar…' : 'Guardar'}</button>
+            <button type="button" className="btn-ghost" onClick={() => { setEd(null); setAvisos([]); setNota(null); setErro(null); setColado('') }} disabled={busy}>Cancelar</button>
+          </div>
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -8867,7 +9108,8 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                       <button className="lanc-recent-main" onClick={() => onOpenOS(c.id)}>
                         <span className="lanc-recent-desc">{c.plate || c.number}{c.customer ? ` · ${c.customer}` : ''}</span>
                         <span className="sub">{[[c.brand, c.model].filter(Boolean).join(' '), c.status === 'delivered' ? (c.deliveredAt ? `entregue a ${diaCurto(c.deliveredAt)}` : 'entregue') : 'pronto, por levantar', c.unpaidOk ? 'saída sem pagamento autorizada' : null,
-                          c.recebido > 0 ? `já recebido ${fmtMT(c.recebido)} de ${fmtMT(c.total)}` : null].filter(Boolean).join(' · ')}</span>
+                          c.recebido > 0 ? `já recebido ${fmtMT(c.recebido)} de ${fmtMT(c.total)}` : null,
+                          c.lancado > 0 ? `mais ${fmtMT(c.lancado)} já lançados por receber (abaixo)` : null].filter(Boolean).join(' · ')}</span>
                       </button>
                       <div className="lanc-recent-fim"><span className="lanc-recent-val">{fmtMT(c.falta)}</span></div>
                     </div>
