@@ -2979,7 +2979,8 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .peca-res-l { border: 1px solid var(--line); border-radius: 10px; background: var(--s2); overflow: hidden; }
 .peca-res { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 54px; padding: 8px 12px; border: none; border-bottom: 1px solid var(--line); background: none; text-align: left; cursor: pointer; color: var(--ink); }
 .peca-res:last-child { border-bottom: none; }
-.peca-res > span:first-child { min-width: 0; flex: 1; }
+.peca-res > span:first-of-type { min-width: 0; flex: 1; }
+.peca-res-img { flex: 0 0 40px; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #fff; border: 1px solid var(--line); }
 .peca-res > span:last-child { flex-shrink: 0; text-align: right; }
 .peca-res strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .peca-res strong.zero { color: var(--danger); }
@@ -3007,3 +3008,83 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .orc-extras .orc-total span { min-width: 0; }
 .orc-extras .orc-total strong { white-space: nowrap; }
 .stock .filter-chip { min-height: 40px; }
+
+/* ── v128: Stock — loja online e fotografias dos artigos ── */
+.stk-row-img { flex: 0 0 44px; width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; border: 1px solid var(--line); }
+.stk-row-img.vazia { display: inline-flex; align-items: center; justify-content: center; color: var(--ink-3); background: var(--s1); font-size: 18px; }
+.stk-row-n small.stk-row-s { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.stk-row-s > span:first-child { min-width: 0; }
+.stk-na-loja { flex-shrink: 0; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 8px; font-size: 11px; font-weight: 600; line-height: 1.5; color: var(--ink); white-space: nowrap; }
+/* o formulário do artigo: o bloco da loja */
+.stk-loja-bloco { margin-top: 14px; padding-top: 2px; border-top: 1px solid var(--line); }
+.stk-sw-l { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0 2px; }
+.stk-sw-l > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stk-sw-l strong { font-size: 14.5px; font-weight: 600; }
+.stk-sw-l span { font-size: 13px; color: var(--ink-2); line-height: 1.35; }
+.stk-prazo input { max-width: 140px; }
+.stk-loja-falta { margin: 8px 0 0; padding: 9px 11px; border-radius: 10px; border: 1px solid #E3B46C; background: #FDF6EA; color: #8A4B08; font-size: 13px; line-height: 1.4; }
+/* a ficha do artigo */
+.stk-ficha > div.stk-na-loja-f { grid-column: 1 / -1; }
+.stk-ficha > div.stk-na-loja-f.av { border-color: #E3B46C; background: #FDF6EA; }
+.stk-na-loja-f.av dt, .stk-na-loja-f.av dd, .stk-ficha .stk-na-loja-f.av small { color: #8A4B08; }
+.stk-desc { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }
+.stk-desc span { display: block; font-size: 12px; color: var(--ink-2); }
+.stk-desc p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* as fotografias */
+.stk-fotos-g { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stk-foto { margin: 0; min-width: 0; }
+.stk-foto-b { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; cursor: zoom-in; }
+.stk-foto-b img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.stk-foto-p { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border-radius: 10px; background: rgba(20, 24, 28, .8); color: #fff; font-size: 11.5px; font-weight: 600; }
+.stk-foto-a { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.stk-foto-a button { flex: 1 1 auto; min-height: 40px; justify-content: center; border: 1px solid var(--line-2); padding: 0 8px; }
+.stk-foto-mais { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 4 / 3; padding: 8px; border: 1.5px dashed var(--line-2); border-radius: 12px; color: var(--ink); font-size: 13.5px; font-weight: 600; text-align: center; cursor: pointer; }
+.stk-foto-mais i { font-size: 26px; color: var(--ink-2); }
+.stk-foto-mais.off { opacity: .5; pointer-events: none; }
+.stk-foto-inp { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }   /* cobre o botão todo: é ele que se toca */
+.stk-foto-mais:focus-within, .stk-lote-escolher:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.stk-fotos .hint { margin: 8px 0 0; }
+.stk-fotos-busy { font-weight: 600; }
+.stk-foto-grande img { background: #fff; }
+/* o painel «Loja online» */
+.stk-loja-intro { margin: 0 0 12px; }
+.stk-loja-cartao { background: var(--s2); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.stk-loja-topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.stk-loja-topo strong { font-family: var(--display); font-size: 30px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.stk-loja-topo span { font-size: 14px; color: var(--ink-2); }
+.stk-loja-cartao > .hint { margin: 8px 0 0; }
+.stk-loja-l { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.stk-loja-l li { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.35; }
+.stk-loja-l li span { min-width: 0; }
+.stk-loja-l li.av span { font-weight: 600; }
+.stk-loja-l li.av span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #D98A1F; }
+.stk-loja-l .btn-sm { min-height: 40px; flex-shrink: 0; border: 1px solid var(--line-2); }
+.stk-loja-cartao .stk-acoes { margin: 12px 0 0; }
+.stk-loja-rot { display: block; margin: 0 0 4px; font-size: 12px; color: var(--ink-2); }
+.stk-copia { display: flex; align-items: center; gap: 8px; }
+.stk-loja-ligacao > .stk-copia { margin-bottom: 12px; }
+.stk-copia code { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--s1); color: var(--ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; user-select: all; }
+.stk-copia .btn-sm { min-height: 40px; flex-shrink: 0; }
+.stk-copia .btn-ghost { border: 1px solid var(--line-2); }
+.stk-chave-nova { margin: 0 0 10px; padding: 12px; border-radius: 12px; border: 1.5px solid #E3B46C; background: #FDF6EA; color: #8A4B08; }
+.stk-chave-nova strong { display: block; margin-bottom: 8px; font-size: 14px; }
+.stk-chave-nova p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; }
+.stk-chave-nova code { background: #fff; color: #1B1F24; border-color: #E3B46C; }
+.stk-chave-info { margin: 0 0 4px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); overflow-wrap: anywhere; }
+.stk-chave-info code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+.stk-loja-ligacao > .hint { margin: 10px 0 0; }
+/* fotografias em lote */
+.stk-lote-escolher { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 12px 0 0; cursor: pointer; }
+.stk-lote-l { list-style: none; margin: 10px 0 0; padding: 0; max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }
+.stk-lote-l li { padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.stk-lote-l li:last-child { border-bottom: none; }
+.stk-lote-f { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.stk-lote-d { display: block; margin-top: 2px; font-weight: 600; overflow-wrap: anywhere; }
+.stk-lote-d small { font-weight: 400; color: var(--ink-2); }
+.stk-lote-d em { display: block; font-style: normal; font-weight: 500; color: var(--danger); }
+.stk-lote-d em.ok { color: var(--ok); }
+.stk-colar-loja { margin-top: 6px; }
+.stock .list-filters { flex-wrap: wrap; overflow-x: visible; }   /* com os filtros da loja já não cabem numa linha: o que está ligado tem de se ver */
+.stk-lote .hint strong { white-space: nowrap; }
+.stock .search-clear { min-width: 40px; min-height: 40px; align-items: center; justify-content: center; margin-right: -8px; }   /* o x de limpar a procura, com tamanho para o dedo */
+@media (min-width: 720px) { .stk-fotos-g { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

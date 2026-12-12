@@ -11961,7 +11961,7 @@ function PublicReport({ token }: { token: string }) {
 
 
 // ── Bootstrap ────────────────────────────────────────────────
-// ── STOCK (v127) ─────────────────────────────────────────────
+// ── STOCK (v127; loja online e fotografias: v128) ────────────
 // Artigos, quantidades e peças no carro. Pedido do dono (7 Dez 2026): o mesmo stock para a oficina e para a loja online;
 // o gerente regista cada peça que tira e para que carro. A quantidade nunca se escreve: sai dos movimentos.
 // Quem vê o quê: a equipa que gere os carros vê os artigos, as quantidades e o preço de venda; o custo, as entradas, as
@@ -11984,6 +11984,11 @@ function lerNumColado(t: string | undefined): number | null | 'neg' {
 // Lê artigos colados de uma folha de cálculo. Com uma linha de títulos, as colunas vão pelo nome (em qualquer ordem);
 // sem ela, a ordem é: referência, nome, marca, preço de venda, custo, quantidade, onde está.
 const COLUNAS_ARTIGO: [string, string[]][] = [
+  ['description', ['descricao da loja', 'descricao loja', 'descricao para a loja', 'descricao longa', 'texto da loja', 'texto', 'detalhes']],
+  ['shopBackorder', ['por encomenda', 'sob encomenda', 'aceita encomenda', 'encomenda', 'backorder']],
+  ['shopLeadDays', ['prazo', 'dias', 'lead time', 'leadtime']],
+  ['shop', ['na loja', 'loja online', 'loja', 'online', 'shop']],
+  ['category', ['categoria', 'category', 'familia', 'grupo']],
   ['cost', ['custo', 'preco de custo', 'preco custo', 'preco de compra', 'preco compra', 'compra', 'cost']],
   ['salePrice', ['preco de venda', 'preco venda', 'preco', 'pvp', 'venda', 'price', 'valor']],
   ['sku', ['referencia', 'ref', 'sku', 'codigo', 'cod', 'part number', 'partnumber', 'pn', 'part no']],
@@ -11995,6 +12000,14 @@ const COLUNAS_ARTIGO: [string, string[]][] = [
   ['notes', ['notas', 'observacoes', 'obs', 'serve em', 'aplicacao', 'notes']],
 ]
 const ORDEM_ARTIGO = ['sku', 'name', 'brand', 'salePrice', 'cost', 'qty', 'location']
+// «sim» ou «não» numa célula colada. Vazio = não mexe.
+function lerSimNao(t: string | undefined): boolean | null | 'mau' {
+  const x = (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
+  if (x === '') return null
+  if (['sim', 's', 'x', '1', 'true', 'yes', 'y', 'verdadeiro'].includes(x)) return true
+  if (['nao', 'n', '0', 'false', 'no', 'falso', '-'].includes(x)) return false
+  return 'mau'
+}
 function lerArtigosColados(texto: string): { rows: any[]; erros: string[]; titulos: boolean; colunas: string[] } {
   const limpo = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ /g, ' ').replace(/[.:]+$/, '').replace(/\s+/g, ' ').trim()
   const linhas = texto.split(/\r?\n/).map((l, i) => ({ l, n: i + 1 })).filter(x => x.l.trim())
@@ -12024,11 +12037,22 @@ function lerArtigosColados(texto: string): { rows: any[]; erros: string[]; titul
         if (num === 'neg') mau = 'tem um valor negativo'
         else if (num !== null && Number.isNaN(num)) mau = `«${v.slice(0, 20)}» não é um número`
         else if (num !== null) r[campo] = num
+      } else if (campo === 'shop' || campo === 'shopBackorder') {
+        const sn = lerSimNao(v)
+        if (sn === 'mau') mau = `«${v.slice(0, 20)}» devia ser sim ou não`
+        else if (sn !== null) r[campo] = sn
+      } else if (campo === 'shopLeadDays') {
+        if (v) {
+          const dias = Number(v.replace(/\s*dias?$/i, '').trim())
+          if (!Number.isInteger(dias) || dias < 1 || dias > 365) mau = `o prazo «${v.slice(0, 20)}» tem de ser um número de dias, de 1 a 365`
+          else r[campo] = dias
+        }
       } else if (v) r[campo] = v
     })
     if (mau) { erros.push(`Linha ${n}: ${mau}.`); continue }
     if (!r.sku || !String(r.sku).replace(/[^A-Za-z0-9]/g, '')) { erros.push(`Linha ${n}: falta a referência.`); continue }
     if (String(r.sku).length > 60 || String(r.name || '').length > 160) { erros.push(`Linha ${n}: a referência ou o nome são compridos demais.`); continue }
+    if (String(r.category || '').length > 80 || String(r.description || '').length > 4000) { erros.push(`Linha ${n}: a categoria ou a descrição são compridas demais.`); continue }
     rows.push({ ...r, _linha: n })
   }
   return { rows, erros, titulos, colunas: mapa.filter(Boolean) as string[] }
@@ -12036,13 +12060,13 @@ function lerArtigosColados(texto: string): { rows: any[]; erros: string[]; titul
 
 function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => void; vista0?: any; onVista?: (v: any) => void }) {
   const [q, setQ] = useState<string>(vista0?.q || '')
-  const [so, setSo] = useState<'' | 'instock' | 'zero'>(vista0?.so || '')
+  const [so, setSo] = useState<'' | 'instock' | 'zero' | 'shop' | 'shop_noprice' | 'shop_nophoto'>(vista0?.so || '')
   const [d, setD] = useState<any>(null)
   const [extra, setExtra] = useState<any[]>([])
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
   const [sel, setSel] = useState<string | null>(vista0?.sel || null)
-  const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas'>(vista0?.modo || null)
+  const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas' | 'loja' | 'fotos'>(vista0?.modo || null)
   const [aMais, setAMais] = useState(false)
   const pedido = useRef(0)
   useEffect(() => { onVista?.({ q, so, sel, modo }) }, [q, so, sel, modo])
@@ -12068,8 +12092,18 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
   if (sel) return <StockItem id={sel} onBack={(mudou?: boolean) => { setSel(null); if (mudou) carregar() }} onOpenCar={onOpenCar} />
   if (modo === 'saidas') return <StockSaidas onBack={() => setModo(null)} onOpenCar={onOpenCar} onOpenItem={(id: string) => { setModo(null); setSel(id) }} />
   if (modo === 'colar') return <StockColar onBack={(feito?: string) => { setModo(null); if (feito) { say('ok', feito); carregar() } }} />
+  if (modo === 'loja') return <StockLoja onBack={() => setModo(null)} onFotos={() => setModo('fotos')} onFiltrar={(f) => { setQ(''); setSo(f); setModo(null) }} />
+  if (modo === 'fotos') return <StockFotosLote onBack={(feito?: string) => { setModo('loja'); if (feito) carregar() }} />
 
   const itens: any[] = [...(d?.items || []), ...extra], s = d?.summary
+  const comFotos = itens.some((it: any) => it.thumb)          // a coluna das fotografias só aparece quando há alguma
+  const FILTROS: ['' | 'instock' | 'zero' | 'shop' | 'shop_noprice' | 'shop_nophoto', string][] = [['', 'Todos'], ['instock', 'Com stock'], ['zero', 'A zero']]
+  if ((s?.shop || 0) > 0 || so === 'shop') FILTROS.push(['shop', 'Na loja'])
+  if (so === 'shop_noprice') FILTROS.push(['shop_noprice', 'Na loja sem preço'])
+  if (so === 'shop_nophoto') FILTROS.push(['shop_nophoto', 'Na loja sem fotografia'])
+  const VAZIO: Record<string, string> = { instock: 'Nenhum artigo tem stock neste momento.', zero: 'Nenhum artigo está a zero.', shop: 'Nenhum artigo está na loja online.',
+    shop_noprice: 'Todos os artigos da loja têm preço de venda.', shop_nophoto: 'Todos os artigos da loja têm fotografia.' }
+  const COM: Record<string, string> = { instock: ' que tenha stock', zero: ' a zero', shop: ' na loja', shop_noprice: ' na loja sem preço', shop_nophoto: ' na loja sem fotografia' }
   return (
     <main className="reception stock">
       <div className="page-head">
@@ -12093,9 +12127,10 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
           <button type="button" className="btn-primary" onClick={() => setModo('novo')}><i className="ti ti-plus" aria-hidden="true"></i> Artigo</button>
           <button type="button" className="btn-ghost" onClick={() => setModo('colar')}><i className="ti ti-clipboard-text" aria-hidden="true"></i> Colar artigos</button>
           {d?.canCost && <button type="button" className="btn-ghost" onClick={() => setModo('saidas')}><i className="ti ti-package-export" aria-hidden="true"></i> O que saiu</button>}
+          {d?.canShop && <button type="button" className="btn-ghost stk-abrir-loja" onClick={() => setModo('loja')}><i className="ti ti-building-store" aria-hidden="true"></i> Loja online</button>}
         </div>
       )}
-      {modo === 'novo' && <StockForm onClose={() => setModo(null)} podeCusto={!!d?.canCost}
+      {modo === 'novo' && <StockForm onClose={() => setModo(null)} podeCusto={!!d?.canCost} categorias={d?.categories}
         onSaved={(it: any) => { setModo(null); say('ok', `Artigo criado: ${it.name}.`); carregar() }} />}
 
       <div className="search-box">
@@ -12104,7 +12139,7 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
         {q && <button className="search-clear" onClick={() => setQ('')} aria-label="Limpar pesquisa"><i className="ti ti-x" aria-hidden="true"></i></button>}
       </div>
       <div className="list-filters">
-        {([['', 'Todos'], ['instock', 'Com stock'], ['zero', 'A zero']] as ['' | 'instock' | 'zero', string][]).map(([v, l]) => (
+        {FILTROS.map(([v, l]) => (
           <button key={v || 'todos'} type="button" className={`filter-chip ${so === v ? 'on' : ''}`} aria-pressed={so === v} onClick={() => setSo(v)}>{l}</button>
         ))}
       </div>
@@ -12114,7 +12149,7 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
       {d && itens.length === 0 && (
         <div className="lanc-card stk-vazio">
           {q.trim() || so
-            ? <p className="hint">{q.trim() ? `Não há nenhum artigo com «${q.trim()}»${so === 'instock' ? ' que tenha stock' : so === 'zero' ? ' a zero' : ''}.` : so === 'instock' ? 'Nenhum artigo tem stock neste momento.' : 'Nenhum artigo está a zero.'}</p>
+            ? <p className="hint">{q.trim() ? `Não há nenhum artigo com «${q.trim()}»${COM[so] || ''}.` : VAZIO[so]}</p>
             : <><p><strong>Ainda não há artigos.</strong></p><p className="hint">{d.canManage ? 'Cria o primeiro em «Artigo», ou cola a lista inteira de uma folha de cálculo em «Colar artigos».' : 'Os artigos são criados pelo dono. Quando existirem, procuras aqui o que há e o preço de venda.'}</p></>}
         </div>
       )}
@@ -12122,7 +12157,8 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
         <div className="stk-lista">
           {itens.map((it: any) => (
             <button key={it.id} type="button" className={`stk-row ${!it.active ? 'off' : ''}`} onClick={() => setSel(it.id)}>
-              <span className="stk-row-n"><strong>{it.name}</strong><small>{[it.sku, it.brand, it.location].filter(Boolean).join(' · ')}{!it.active ? ' · desactivado' : ''}</small></span>
+              {comFotos && (it.thumb ? <img className="stk-row-img" src={it.thumb} alt="" loading="lazy" /> : <span className="stk-row-img vazia" aria-hidden="true"><i className="ti ti-photo"></i></span>)}
+              <span className="stk-row-n"><strong>{it.name}</strong><small className="stk-row-s"><span>{[it.sku, it.brand, it.location].filter(Boolean).join(' · ')}{!it.active ? ' · desactivado' : ''}</span>{it.shop && <span className="stk-na-loja">na loja</span>}</small></span>
               <span className="stk-row-q"><strong className={it.qty < 0 ? 'neg' : it.qty === 0 ? 'zero' : ''}>{fmtQtd(it.qty)} {it.unit}</strong><small>{it.salePrice != null ? fmtMT(it.salePrice) : 'sem preço'}</small></span>
             </button>
           ))}
@@ -12135,9 +12171,10 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
 }
 
 // Criar ou mudar um artigo. O custo só aparece a quem o pode ver.
-function StockForm({ item, podeCusto, onClose, onSaved }: { item?: any; podeCusto: boolean; onClose: () => void; onSaved: (it: any) => void }) {
+function StockForm({ item, podeCusto, categorias, onClose, onSaved }: { item?: any; podeCusto: boolean; categorias?: string[]; onClose: () => void; onSaved: (it: any) => void }) {
   const [f, setF] = useState<any>({ sku: item?.sku || '', name: item?.name || '', brand: item?.brand || '', unit: item?.unit || 'un',
-    salePrice: item?.salePrice != null ? String(item.salePrice) : '', cost: item?.cost != null ? String(item.cost) : '', location: item?.location || '', notes: item?.notes || '', qty: '' })
+    salePrice: item?.salePrice != null ? String(item.salePrice) : '', cost: item?.cost != null ? String(item.cost) : '', location: item?.location || '', notes: item?.notes || '', qty: '',
+    shop: !!item?.shop, shopBackorder: !!item?.shopBackorder, shopLeadDays: item?.shopLeadDays != null ? String(item.shopLeadDays) : '', category: item?.category || '', description: item?.description || '' })
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const p = (k: string, v: string) => setF((x: any) => ({ ...x, [k]: v }))
@@ -12146,7 +12183,9 @@ function StockForm({ item, podeCusto, onClose, onSaved }: { item?: any; podeCust
     setBusy(true); setErro(null)
     try {
       const corpo: any = { sku: f.sku.trim(), name: f.name.trim(), brand: f.brand.trim() || null, unit: f.unit.trim() || 'un',
-        salePrice: f.salePrice === '' ? null : Number(f.salePrice), location: f.location.trim() || null, notes: f.notes.trim() || null }
+        salePrice: f.salePrice === '' ? null : Number(f.salePrice), location: f.location.trim() || null, notes: f.notes.trim() || null,
+        shop: !!f.shop, shopBackorder: !!f.shopBackorder, shopLeadDays: f.shopLeadDays === '' ? null : Number(f.shopLeadDays),
+        category: f.category.trim() || null, description: f.description.trim() || null }
       if (podeCusto) corpo.cost = f.cost === '' ? null : Number(f.cost)
       if (!item && lerQtd(f.qty)) corpo.qty = lerQtd(f.qty)
       const r = await api(item ? `/api/v1/stock/items/${item.id}` : '/api/v1/stock/items', { method: item ? 'PATCH' : 'POST', body: JSON.stringify(corpo) })
@@ -12175,6 +12214,27 @@ function StockForm({ item, podeCusto, onClose, onSaved }: { item?: any; podeCust
       <input id="stk-onde" value={f.location} maxLength={80} onChange={e => p('location', e.target.value)} placeholder="ex.: prateleira A2" />
       <label className="fl" htmlFor="stk-notas">Notas <span className="opt-tag">opcional</span></label>
       <textarea id="stk-notas" rows={2} value={f.notes} maxLength={500} onChange={e => p('notes', e.target.value)} placeholder="ex.: serve em BMW 320d e 330d (F30)" />
+      <div className="stk-loja-bloco">
+        <div className="stk-sw-l"><div><strong>Na loja online</strong><span>O site da loja passa a mostrar este artigo.</span></div><Interruptor on={!!f.shop} label="Na loja online" onChange={v => setF((x: any) => ({ ...x, shop: v }))} /></div>
+        {f.shop && (
+          <>
+            {f.salePrice === '' && <p className="stk-loja-falta">Sem preço de venda, a loja não o mostra.</p>}
+            <div className="stk-sw-l"><div><strong>Aceita encomenda sem stock</strong><span>Sem stock, a loja vende-o por encomenda em vez de o dar como esgotado.</span></div><Interruptor on={!!f.shopBackorder} label="Aceita encomenda sem stock" onChange={v => setF((x: any) => ({ ...x, shopBackorder: v }))} /></div>
+            {f.shopBackorder && (
+              <div className="stk-prazo">
+                <label className="fl" htmlFor="stk-prazo">Chega em quantos dias <span className="opt-tag">opcional</span></label>
+                <input id="stk-prazo" type="text" inputMode="numeric" value={f.shopLeadDays} onChange={e => p('shopLeadDays', e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="ex.: 15" />
+              </div>
+            )}
+            <label className="fl" htmlFor="stk-cat">Categoria <span className="opt-tag">opcional</span></label>
+            <input id="stk-cat" list="stk-cats" value={f.category} maxLength={80} onChange={e => p('category', e.target.value)} placeholder="ex.: Filtros de ar" />
+            <datalist id="stk-cats">{(categorias || []).map((c: string) => <option key={c} value={c} />)}</datalist>
+            <label className="fl" htmlFor="stk-desc">Descrição para a loja <span className="opt-tag">opcional</span></label>
+            <textarea id="stk-desc" rows={4} value={f.description} maxLength={4000} onChange={e => p('description', e.target.value)} placeholder="O que o cliente lê na página do artigo." />
+            {item?.shop && f.sku.trim() !== item.sku && <p className="stk-loja-falta">A referência é a ligação com a loja: se a mudares, a loja passa a ver um artigo novo.</p>}
+          </>
+        )}
+      </div>
       {item && <p className="hint">A quantidade não se escreve aqui: muda com as entradas, as peças que vão para os carros e as contagens.</p>}
       {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
       <div className="wf-nav">
@@ -12225,12 +12285,13 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
   if (erro && !d) return <main className="reception stock"><button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(mudou.current)}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button><div className="banner err" role="alert">{erro}</div></main>
   if (!d) return <main className="reception stock"><p className="empty">A carregar…</p></main>
   const dif = modo === 'contagem' && qtd != null ? Math.round((qtd - it.qty) * 1000) / 1000 : null
+  const loja = estadoNaLoja(it, (d.photos || []).length)
   return (
     <main className="reception stock stk-artigo">
       <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(mudou.current)}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
       <div className="stk-art-topo">
         <h1>{it.name}</h1>
-        <p>{[it.sku, it.brand].filter(Boolean).join(' · ')}{!it.active && <span className="stk-off"> · desactivado</span>}</p>
+        <p>{[it.sku, it.brand, it.category].filter(Boolean).join(' · ')}{!it.active && <span className="stk-off"> · desactivado</span>}</p>
       </div>
       <Banner msg={msg} onClose={() => setMsg(null)} />
       <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
@@ -12239,8 +12300,10 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
         <div><dt>Preço de venda</dt><dd>{it.salePrice != null ? fmtMT(it.salePrice) : 'Sem preço'}</dd>{it.salePrice != null && <small>sem IVA{d.vatRate > 0 ? ` · ${fmtMT(comIva(it.salePrice, d.vatRate))} com IVA` : ''}</small>}</div>
         {d.canCost && <div><dt>Custo <span className="opt-tag">só tu vês</span></dt><dd>{it.cost != null ? fmtMT(it.cost) : 'Sem custo'}</dd>{it.cost != null && it.qty > 0 && <small>{fmtMT(it.qty * it.cost)} em stock</small>}</div>}
         {it.location && <div><dt>Onde está</dt><dd className="t">{it.location}</dd></div>}
+        {(it.shop || d.canManage) && <div className={`stk-na-loja-f ${loja.aviso ? 'av' : ''}`}><dt>Loja online</dt><dd className="t">{loja.titulo}</dd>{loja.frase && <small>{loja.frase}</small>}</div>}
       </dl>
       {it.notes && <p className="stk-notas">{it.notes}</p>}
+      {it.description && <div className="stk-desc"><span>Descrição na loja</span><p>{it.description}</p></div>}
       {d.onCars.length > 0 && (
         <div className="stk-emcarros">
           <span>Em carros que ainda cá estão:</span>
@@ -12256,7 +12319,7 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
       )}
       {modo === 'editar' && (
         <>
-          <StockForm item={it} podeCusto={!!d.canCost} onClose={() => setModo(null)} onSaved={() => { mudou.current = true; setModo(null); setMsg({ kind: 'ok', text: 'Artigo guardado.' }); carregar() }} />
+          <StockForm item={it} podeCusto={!!d.canCost} categorias={d.categories} onClose={() => setModo(null)} onSaved={() => { mudou.current = true; setModo(null); setMsg({ kind: 'ok', text: 'Artigo guardado.' }); carregar() }} />
           <div className="stk-perigo">
             <button type="button" className="btn-ghost" onClick={() => activar(!it.active)}>{it.active ? 'Desactivar o artigo' : 'Voltar a activar'}</button>
             {d.moves.length === 0 && <button type="button" className="btn-ghost danger" onClick={() => setAsk({ text: `Apagar ${it.name}?`, detail: 'O artigo ainda não tem movimentos, por isso pode ser apagado de vez.', yes: 'Apagar', danger: true, run: apagar })}>Apagar</button>}
@@ -12280,6 +12343,8 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
           </div>
         </div>
       )}
+      {modo !== 'editar' && <FotosDoArtigo itemId={id} nome={it.name} fotos={d.photos || []} max={d.maxPhotos || 8} podeMexer={!!d.canManage}
+        onMudou={() => { mudou.current = true; return carregar() }} say={(k, t) => setMsg({ kind: k, text: t })} />}
       <h2 className="sec-title stk-h2">Movimentos</h2>
       {d.moves.length === 0 && <p className="hint">Ainda não houve movimentos neste artigo.</p>}
       {d.moves.length > 0 && (
@@ -12327,13 +12392,15 @@ function StockColar({ onBack }: { onBack: (feito?: string) => void }) {
     } catch (e: any) { setErro(e?.message || 'Não foi possível guardar os artigos.') }
     finally { setBusy(false) }
   }
-  const e = lido?.ensaio, NOMES: Record<string, string> = { sku: 'referência', name: 'nome', brand: 'marca', salePrice: 'preço de venda', cost: 'custo', qty: 'quantidade', location: 'onde está', unit: 'unidade', notes: 'notas' }
+  const e = lido?.ensaio, NOMES: Record<string, string> = { sku: 'referência', name: 'nome', brand: 'marca', salePrice: 'preço de venda', cost: 'custo', qty: 'quantidade', location: 'onde está', unit: 'unidade', notes: 'notas',
+    shop: 'na loja', shopBackorder: 'por encomenda', shopLeadDays: 'prazo', category: 'categoria', description: 'descrição da loja' }
   const bom = e && e.ok && lido.erros.length === 0
   return (
     <main className="reception stock stk-colar">
       <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack()}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
       <div className="page-head"><h1>Colar artigos</h1></div>
       <p className="hint">Copia as células da tua folha de cálculo e cola aqui, uma linha por artigo. Se a primeira linha tiver os títulos das colunas (Referência, Nome, Marca, Preço, Custo, Quantidade…), a ordem não importa. Sem títulos, a ordem é: referência, nome, marca, preço de venda, custo, quantidade, onde está.</p>
+      <p className="hint stk-colar-loja">Para a loja online, a folha pode levar também as colunas Categoria, Descrição da loja, Na loja (sim ou não), Por encomenda (sim ou não) e Prazo (em dias).</p>
       <textarea id="stk-colar-txt" rows={9} value={texto} onChange={ev => { setTexto(ev.target.value); setLido(null) }} aria-label="Artigos copiados da folha de cálculo" spellCheck={false} autoCapitalize="off" autoCorrect="off"
         placeholder={'Referência;Nome;Marca;Preço;Custo;Quantidade\nFB928/20;Filtro de ar BMW 320d;BMC;4500;2800;3'} />
       {!lido && <button type="button" className="btn-primary stk-ler" onClick={ler} disabled={busy || !texto.trim()}>{busy ? 'A ler…' : 'Ler o que colei'}</button>}
@@ -12346,6 +12413,7 @@ function StockColar({ onBack }: { onBack: (feito?: string) => void }) {
               <ul>
                 {e.created > 0 && <li>{e.created === 1 ? '1 é novo' : `${e.created} são novos`}{e.withQty > 0 ? ` (${e.withQty === 1 ? '1 entra já com quantidade' : `${e.withQty} entram já com quantidade`})` : ''}.</li>}
                 {e.updated > 0 && <li>{e.updated === 1 ? '1 já existe: actualiza-se o que vier preenchido' : `${e.updated} já existem: actualiza-se o que vier preenchido`}.{e.qtyIgnored > 0 ? ' A quantidade destes não mexe: para isso há «Chegou mercadoria» e «Contagem», em cada artigo.' : ''}</li>}
+                {e.toShop > 0 && <li>{e.toShop === 1 ? '1 vai para a loja online' : `${e.toShop} vão para a loja online`}.</li>}
                 <li>Colunas lidas: {lido.colunas.map((c: string) => NOMES[c] || c).join(', ')}{lido.titulos ? ' (pelos títulos)' : ' (pela ordem habitual)'}.</li>
               </ul>
             </div>
@@ -12367,6 +12435,309 @@ function StockColar({ onBack }: { onBack: (feito?: string) => void }) {
           <div className="wf-nav">
             <button type="button" className="btn-ghost" onClick={() => setLido(null)} disabled={busy}>Voltar a colar</button>
             {bom && <button type="button" className="btn-primary stk-guardar" onClick={guardar} disabled={busy}>{busy ? 'A guardar…' : lido.rows.length === 1 ? 'Guardar 1 artigo' : `Guardar ${lido.rows.length} artigos`}</button>}
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}
+
+// ── FOTOGRAFIAS DOS ARTIGOS E LOJA ONLINE (v128) ─────────────
+// Pedido do dono (11 Dez 2026): as fotografias que aparecem na loja online carregam-se aqui, no artigo; a loja vende por
+// encomenda só os artigos que ele marcar. Um artigo fica com tudo num só sítio e o site da loja lê-o pela API.
+// A fotografia sai daqui já pronta: no máximo 1600 px no lado maior, em JPEG e sobre fundo branco (um PNG recortado
+// ficava com o fundo preto), com uma miniatura para as listas.
+const jpegDe = (img: HTMLImageElement, lado: number, q: number): { b64: string; w: number; h: number } | null => {
+  let w = img.naturalWidth, h = img.naturalHeight
+  if (!w || !h) return null
+  if (w > lado || h > lado) { if (w >= h) { h = Math.round(h * lado / w); w = lado } else { w = Math.round(w * lado / h); h = lado } }
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  const ctx = c.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h)
+  const u = c.toDataURL('image/jpeg', q)
+  return u.startsWith('data:image/jpeg;base64,') ? { b64: u.slice(23), w, h } : null
+}
+const prepararFotoDeArtigo = (file: Blob): Promise<{ imageBase64: string; thumbBase64: string | null; width: number; height: number }> =>
+  new Promise((resolve, reject) => {
+    const naoDeu = () => reject(new Error('Não consegui ler esta imagem. Usa uma fotografia em JPEG ou PNG.'))
+    try {
+      const img = new Image(), url = URL.createObjectURL(file)
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        const g = jpegDe(img, 1600, 0.86), p = jpegDe(img, 320, 0.8)
+        if (!g) return naoDeu()
+        resolve({ imageBase64: g.b64, thumbBase64: p ? p.b64 : null, width: g.w, height: g.h })
+      }
+      img.onerror = () => { URL.revokeObjectURL(url); naoDeu() }
+      img.src = url
+    } catch { naoDeu() }
+  })
+
+// O que a loja faz com um artigo, numa frase. Usa-se na ficha do artigo.
+function estadoNaLoja(it: any, nFotos: number): { titulo: string; frase: string; aviso: boolean } {
+  if (!it.shop) return { titulo: 'Fora da loja', frase: '', aviso: false }
+  if (!it.active) return { titulo: 'Na loja, mas não aparece', frase: 'O artigo está desactivado.', aviso: true }
+  if (!(it.salePrice > 0)) return { titulo: 'Na loja, mas não aparece', frase: 'Falta o preço de venda.', aviso: true }
+  const semStock = it.shopBackorder ? `Sem stock, vende-se por encomenda${it.shopLeadDays ? ` (cerca de ${it.shopLeadDays} ${it.shopLeadDays === 1 ? 'dia' : 'dias'})` : ''}.` : 'Sem stock, aparece como esgotado.'
+  return { titulo: 'Na loja', frase: semStock + (nFotos === 0 ? ' Ainda não tem fotografia.' : ''), aviso: nFotos === 0 }
+}
+
+// As fotografias de um artigo. Toda a gente que vê o stock as vê (ajudam a reconhecer a peça); só quem gere o stock mexe.
+function FotosDoArtigo({ itemId, nome, fotos, max, podeMexer, onMudou, say }: { itemId: string; nome: string; fotos: any[]; max: number; podeMexer: boolean; onMudou: () => void | Promise<any>; say: (k: 'err' | 'ok', t: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [ver, setVer] = useState<any>(null)
+  const [ask, setAsk] = useState<any>(null)
+  const inp = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!ver) return
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') setVer(null) }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [ver])
+  const juntar = async (files: FileList | null) => {
+    const lista = Array.from(files || [])
+    if (inp.current) inp.current.value = ''
+    if (!lista.length) return
+    const vao = lista.slice(0, Math.max(0, max - fotos.length))
+    if (!vao.length) { say('err', `Este artigo já tem ${max} fotografias, que é o máximo. Tira uma para juntar outra.`); return }
+    let feitas = 0, falhou: string | null = null
+    for (let i = 0; i < vao.length; i++) {
+      setBusy(vao.length > 1 ? `A enviar a fotografia ${i + 1} de ${vao.length}…` : 'A enviar a fotografia…')
+      try { await api(`/api/v1/stock/items/${itemId}/photos`, { method: 'POST', body: JSON.stringify(await prepararFotoDeArtigo(vao[i])) }); feitas++ }
+      catch (e: any) { falhou = e?.message || 'Não foi possível enviar a fotografia.'; break }
+    }
+    setBusy(null)
+    if (feitas) await onMudou()
+    const quantas = feitas === 1 ? '1 fotografia guardada' : `${feitas} fotografias guardadas`
+    const fora = lista.length - vao.length
+    if (falhou) say('err', feitas ? `${quantas}. A seguinte não entrou: ${falhou}` : falhou)
+    else say('ok', fora > 0 ? `${quantas}. ${fora === 1 ? 'A outra não cabe' : `As outras ${fora} não cabem`}: o máximo é ${max} por artigo.` : `${quantas}.`)
+  }
+  const mexer = async (f: any, que: 'main' | 'tirar') => {
+    setBusy(que === 'main' ? 'A mudar a fotografia principal…' : 'A tirar a fotografia…')
+    try {
+      if (que === 'main') await api(`/api/v1/stock/photos/${f.id}/main`, { method: 'POST', body: '{}' })
+      else await api(`/api/v1/stock/photos/${f.id}`, { method: 'DELETE' })
+      await onMudou()
+      say('ok', que === 'main' ? 'Ficou como a fotografia principal.' : 'Fotografia tirada.')
+    } catch (e: any) { say('err', e?.message || 'Não foi possível mudar as fotografias.') }
+    finally { setBusy(null) }
+  }
+  if (!fotos.length && !podeMexer) return null
+  return (
+    <section className="stk-fotos">
+      <h2 className="sec-title stk-h2">Fotografias</h2>
+      <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
+      {fotos.length === 0 && <p className="hint">Ainda não tem fotografias. A primeira que juntares fica como a principal.</p>}
+      <div className="stk-fotos-g">
+        {fotos.map((f: any, i: number) => (
+          <figure key={f.id} className="stk-foto">
+            <button type="button" className="stk-foto-b" onClick={() => setVer(f)} aria-label={`Ver em grande a fotografia ${i + 1}`}>
+              <img src={f.thumbUrl} alt={`${nome}: fotografia ${i + 1}`} loading="lazy" />
+              {i === 0 && fotos.length > 1 && <span className="stk-foto-p">Principal</span>}
+            </button>
+            {podeMexer && (
+              <figcaption className="stk-foto-a">
+                {i > 0 && <button type="button" className="btn-ghost btn-sm stk-foto-main" disabled={!!busy} onClick={() => mexer(f, 'main')}>Principal</button>}
+                <button type="button" className="btn-ghost btn-sm stk-foto-tirar" disabled={!!busy}
+                  onClick={() => setAsk({ text: 'Tirar esta fotografia?', detail: 'Deixa de aparecer no artigo e na loja online.', yes: 'Tirar', danger: true, run: () => mexer(f, 'tirar') })}>Tirar</button>
+              </figcaption>
+            )}
+          </figure>
+        ))}
+        {podeMexer && fotos.length < max && (
+          <label className={`stk-foto-mais ${busy ? 'off' : ''}`}>
+            <input ref={inp} className="stk-foto-inp" type="file" accept="image/*" multiple disabled={!!busy} onChange={e => juntar(e.target.files)} />
+            <i className="ti ti-camera-plus" aria-hidden="true"></i><span>{fotos.length ? 'Juntar outra' : 'Juntar fotografia'}</span>
+          </label>
+        )}
+      </div>
+      {busy && <p className="hint stk-fotos-busy" role="status">{busy}</p>}
+      {podeMexer && <p className="hint">Até {max} por artigo. São as fotografias que a loja online mostra; a primeira é a principal.</p>}
+      {ver && (
+        <div className="photo-viewer stk-foto-grande" role="dialog" aria-modal="true" aria-label="Fotografia em grande" onClick={() => setVer(null)}>
+          <img src={ver.url} alt={`${nome}: fotografia em grande`} />
+          <button type="button" className="photo-viewer-close" aria-label="Fechar"><i className="ti ti-x" aria-hidden="true"></i></button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// Loja online (só o dono): o que está à venda, o que falta a cada artigo, e a chave com que o site da loja lê o stock.
+// A chave mostra-se uma única vez, ao criá-la: o servidor guarda só o resumo dela.
+function StockLoja({ onBack, onFiltrar, onFotos }: { onBack: () => void; onFiltrar: (so: 'shop' | 'shop_noprice' | 'shop_nophoto') => void; onFotos: () => void }) {
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
+  const [nova, setNova] = useState<string | null>(null)
+  const [ask, setAsk] = useState<any>(null)
+  const [busy, setBusy] = useState(false)
+  const [copiado, setCopiado] = useState<string | null>(null)
+  const carregar = () => api('/api/v1/shop-admin').then(r => { setD(r); setErro(null) }).catch((e: any) => setErro(e?.message || 'Não foi possível abrir a loja online.'))
+  useEffect(() => { carregar() }, [])
+  const endereco = `${API}${d?.path || '/api/v1/shop'}`
+  const copiar = async (texto: string, qual: string) => {
+    try { await navigator.clipboard.writeText(texto); setCopiado(qual); setTimeout(() => setCopiado(c => (c === qual ? null : c)), 2500) }
+    catch { setMsg({ kind: 'err', text: 'Não consegui copiar. Selecciona o texto e copia à mão.' }) }
+  }
+  const criar = async () => {
+    setBusy(true); setMsg(null)
+    try { const r = await api('/api/v1/shop-admin/key', { method: 'POST', body: '{}' }); setNova(r.key); setCopiado(null); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível criar a chave.' }) }
+    finally { setBusy(false) }
+  }
+  const anular = async () => {
+    setBusy(true); setMsg(null)
+    try { await api('/api/v1/shop-admin/key', { method: 'DELETE' }); setNova(null); setMsg({ kind: 'ok', text: 'Chave anulada. O site da loja deixou de conseguir ler os artigos.' }); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível anular a chave.' }) }
+    finally { setBusy(false) }
+  }
+  const c = d?.counts, k = d?.key
+  return (
+    <main className="reception stock stk-loja">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="page-head"><h1>Loja online</h1></div>
+      <p className="hint stk-loja-intro">O site da loja lê daqui os artigos, os preços, as quantidades e as fotografias: o stock é um só. As encomendas feitas na loja chegam no passo seguinte.</p>
+      <Banner msg={msg} onClose={() => setMsg(null)} />
+      <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && (
+        <>
+          <h2 className="sec-title">Artigos</h2>
+          <div className="stk-loja-cartao stk-loja-artigos">
+            <div className="stk-loja-topo"><strong>{c.forSale}</strong><span>{c.forSale === 1 ? 'artigo à venda na loja' : 'artigos à venda na loja'}</span></div>
+            {c.shop === 0
+              ? <p className="hint">Ainda não há artigos na loja. Abre um artigo, toca em «Mudar» e liga «Na loja online». Ao colar artigos, a coluna «Na loja» faz o mesmo para muitos de uma vez.</p>
+              : (
+                <ul className="stk-loja-l">
+                  {c.noPrice > 0 && <li className="av"><span>{c.noPrice === 1 ? '1 está na loja sem preço de venda: a loja não o mostra.' : `${c.noPrice} estão na loja sem preço de venda: a loja não os mostra.`}</span><button type="button" className="btn-ghost btn-sm stk-loja-ver" onClick={() => onFiltrar('shop_noprice')}>Ver</button></li>}
+                  {c.noPhoto > 0 && <li className="av"><span>{c.noPhoto === 1 ? '1 ainda não tem fotografia.' : `${c.noPhoto} ainda não têm fotografia.`}</span><button type="button" className="btn-ghost btn-sm stk-loja-ver" onClick={() => onFiltrar('shop_nophoto')}>Ver</button></li>}
+                  <li><span>{c.backorder === 1 ? '1 aceita encomenda quando não há stock.' : `${c.backorder} aceitam encomenda quando não há stock.`}</span></li>
+                  {c.soldOut > 0 && <li><span>{c.soldOut === 1 ? '1 está esgotado: sem stock e sem encomenda.' : `${c.soldOut} estão esgotados: sem stock e sem encomenda.`}</span></li>}
+                  {c.inactive > 0 && <li><span>{c.inactive === 1 ? '1 está desactivado: a loja não o mostra.' : `${c.inactive} estão desactivados: a loja não os mostra.`}</span></li>}
+                </ul>
+              )}
+            <div className="stk-acoes">
+              {c.shop > 0 && <button type="button" className="btn-ghost stk-loja-todos" onClick={() => onFiltrar('shop')}><i className="ti ti-list" aria-hidden="true"></i> Ver os artigos da loja</button>}
+              <button type="button" className="btn-ghost stk-lote-abrir" onClick={onFotos}><i className="ti ti-photo-up" aria-hidden="true"></i> Fotografias em lote</button>
+            </div>
+          </div>
+
+          <h2 className="sec-title stk-h2">Ligação do site</h2>
+          <div className="stk-loja-cartao stk-loja-ligacao">
+            <span className="stk-loja-rot">Endereço da API</span>
+            <div className="stk-copia"><code className="stk-endereco">{endereco}</code><button type="button" className="btn-ghost btn-sm" onClick={() => copiar(endereco, 'end')}>{copiado === 'end' ? 'Copiado' : 'Copiar'}</button></div>
+            <span className="stk-loja-rot">Chave</span>
+            {nova && (
+              <div className="stk-chave-nova" role="status">
+                <strong>Copia a chave agora. Não volta a ser mostrada.</strong>
+                <div className="stk-copia"><code className="stk-chave">{nova}</code><button type="button" className="btn-primary btn-sm stk-chave-copiar" onClick={() => copiar(nova, 'chave')}>{copiado === 'chave' ? 'Copiada' : 'Copiar'}</button></div>
+                <p>Vai para o servidor do site da loja. Nunca para o código que corre no telemóvel ou no computador do cliente.</p>
+              </div>
+            )}
+            {!k && !nova && <p className="hint stk-chave-info">Ainda não há chave. O site da loja precisa dela para ler os artigos.</p>}
+            {k && <p className="stk-chave-info">Acaba em <code>…{k.hint}</code> · criada a {dataHoraPt(k.createdAt)} · {k.lastUsedAt ? `usada pela última vez a ${dataHoraPt(k.lastUsedAt)}` : 'ainda não foi usada'}</p>}
+            <div className="stk-acoes">
+              {!k && <button type="button" className="btn-primary stk-chave-criar" disabled={busy} onClick={criar}><i className="ti ti-key" aria-hidden="true"></i> {busy ? 'A criar…' : 'Criar chave'}</button>}
+              {k && <button type="button" className="btn-ghost stk-chave-criar" disabled={busy}
+                onClick={() => setAsk({ text: 'Criar uma chave nova?', detail: 'A chave de agora deixa de funcionar já. O site da loja fica sem ler os artigos até lá pores a nova.', yes: 'Criar chave nova', danger: true, run: criar })}>Criar chave nova</button>}
+              {k && <button type="button" className="btn-ghost danger stk-chave-anular" disabled={busy}
+                onClick={() => setAsk({ text: 'Anular a chave?', detail: 'O site da loja deixa de conseguir ler os artigos até criares outra chave.', yes: 'Anular', danger: true, run: anular })}>Anular a chave</button>}
+            </div>
+            <p className="hint">O site pode fazer até {d.limitPerMinute} pedidos por minuto.</p>
+          </div>
+        </>
+      )}
+    </main>
+  )
+}
+
+// Fotografias em lote (só quem gere o stock): escolhem-se muitas de uma vez e cada uma vai para o artigo cuja referência
+// é o nome do ficheiro. Primeiro mostra-se para onde vai cada uma; só depois se envia.
+type LinhaLote = { file: File; name: string; order: number; item: any | null; estado: 'pronta' | 'sem' | 'cheio' | 'enviada' | 'falhou'; erro?: string }
+function StockFotosLote({ onBack }: { onBack: (feito?: string) => void }) {
+  const [linhas, setLinhas] = useState<LinhaLote[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [fim, setFim] = useState(false)
+  const inp = useRef<HTMLInputElement>(null)
+  const escolher = async (files: FileList | null) => {
+    const lista = Array.from(files || [])
+    if (inp.current) inp.current.value = ''
+    if (!lista.length) return
+    setErro(null); setFim(false)
+    if (lista.length > 300) { setErro('São mais de 300 fotografias. Escolhe até 300 de cada vez.'); return }
+    setBusy('A ver de que artigo é cada fotografia…')
+    try {
+      const r = await api('/api/v1/stock/photos/match', { method: 'POST', body: JSON.stringify({ names: lista.map(f => f.name) }) })
+      // dentro de cada artigo: primeiro a fotografia sem número, depois _2, _3…; e só as que ainda cabem
+      const ordem = lista.map((file, i) => ({ file, name: file.name, order: r.matches[i]?.order || 0, item: r.matches[i]?.item || null }))
+        .sort((a, b) => (a.item ? 0 : 1) - (b.item ? 0 : 1) || (a.item?.sku || '').localeCompare(b.item?.sku || '') || a.order - b.order || a.name.localeCompare(b.name))
+      const vagas = new Map<string, number>()
+      setLinhas(ordem.map(l => {
+        if (!l.item) return { ...l, estado: 'sem' as const }
+        const livres = vagas.has(l.item.id) ? vagas.get(l.item.id)! : Math.max(0, r.maxPhotos - l.item.photos)
+        vagas.set(l.item.id, Math.max(0, livres - 1))
+        return { ...l, estado: livres > 0 ? 'pronta' as const : 'cheio' as const }
+      }))
+    } catch (e: any) { setErro(e?.message || 'Não foi possível ler as fotografias.') }
+    finally { setBusy(null) }
+  }
+  const enviar = async () => {
+    if (!linhas) return
+    const prontas = linhas.filter(l => l.estado === 'pronta')
+    let n = 0
+    for (const l of prontas) {
+      n++
+      setBusy(`A enviar ${n} de ${prontas.length}…`)
+      let estado: LinhaLote['estado'] = 'enviada', porque: string | undefined
+      try { await api(`/api/v1/stock/items/${l.item.id}/photos`, { method: 'POST', body: JSON.stringify(await prepararFotoDeArtigo(l.file)) }) }
+      catch (e: any) { estado = 'falhou'; porque = e?.message || 'não foi possível enviar' }
+      setLinhas(cur => (cur || []).map(x => (x === l || (x.file === l.file && x.name === l.name) ? { ...x, estado, erro: porque } : x)))
+    }
+    setBusy(null); setFim(true)
+  }
+  const conta = (e: LinhaLote['estado']) => (linhas || []).filter(l => l.estado === e).length
+  const prontas = conta('pronta'), enviadas = conta('enviada'), deFora = conta('sem') + conta('cheio'), falhadas = conta('falhou')
+  const PORQUE: Record<string, string> = { sem: 'não há nenhum artigo com esta referência', cheio: 'o artigo já tem o máximo de fotografias', falhou: 'não entrou' }
+  return (
+    <main className="reception stock stk-lote">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(enviadas ? (enviadas === 1 ? '1 fotografia guardada.' : `${enviadas} fotografias guardadas.`) : undefined)} disabled={!!busy}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="page-head"><h1>Fotografias em lote</h1></div>
+      <p className="hint">Escolhe todas as fotografias de uma vez. O nome de cada ficheiro tem de ser a referência do artigo: <strong>FB928-20.jpg</strong> vai para o artigo FB928/20. Para mais fotografias do mesmo artigo, acaba o nome em _2, _3… Antes de enviar, vês para onde vai cada uma.</p>
+      {!busy && !fim && (
+        <label className="btn-primary stk-lote-escolher">
+          <input ref={inp} id="stk-lote-inp" className="stk-foto-inp" type="file" accept="image/*" multiple onChange={e => escolher(e.target.files)} />
+          <i className="ti ti-photo-up" aria-hidden="true"></i> {linhas ? 'Escolher outras fotografias' : 'Escolher fotografias'}
+        </label>
+      )}
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {busy && <p className="hint stk-fotos-busy" role="status">{busy}</p>}
+      {linhas && (
+        <div className="stk-lido">
+          <div className="stk-lido-res" role="status">
+            {!fim
+              ? <strong>{linhas.length === 1 ? '1 fotografia escolhida' : `${linhas.length} fotografias escolhidas`}: {prontas + enviadas === 1 ? '1 tem artigo' : `${prontas + enviadas} têm artigo`}{deFora > 0 ? `, ${deFora === 1 ? '1 fica de fora' : `${deFora} ficam de fora`}` : ''}.</strong>
+              : <strong>{enviadas === 1 ? '1 fotografia guardada' : `${enviadas} fotografias guardadas`}{falhadas > 0 ? `; ${falhadas === 1 ? '1 não entrou' : `${falhadas} não entraram`}` : ''}{deFora > 0 ? `; ${deFora === 1 ? '1 ficou de fora' : `${deFora} ficaram de fora`}` : ''}.</strong>}
+          </div>
+          <ul className="stk-lote-l">
+            {linhas.map((l, i) => (
+              <li key={`${l.name}-${i}`} className={l.estado}>
+                <span className="stk-lote-f">{l.name}</span>
+                <span className="stk-lote-d">{l.item && l.estado !== 'cheio' ? <>{l.item.name} <small>{l.item.sku}</small></> : null}
+                  {PORQUE[l.estado] && <em>{PORQUE[l.estado]}{l.estado === 'falhou' && l.erro ? `: ${l.erro}` : ''}</em>}
+                  {l.estado === 'enviada' && <em className="ok">guardada</em>}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="wf-nav">
+            {!fim && <button type="button" className="btn-ghost" onClick={() => setLinhas(null)} disabled={!!busy}>Limpar</button>}
+            {!fim && prontas > 0 && <button type="button" className="btn-primary stk-lote-enviar" onClick={enviar} disabled={!!busy}>{busy ? 'A enviar…' : prontas === 1 ? 'Enviar 1 fotografia' : `Enviar ${prontas} fotografias`}</button>}
+            {fim && <button type="button" className="btn-ghost stk-lote-mais" onClick={() => { setLinhas(null); setFim(false) }}>Escolher mais</button>}
           </div>
         </div>
       )}
@@ -12545,6 +12916,7 @@ function PecasDoServico({ svc, podeMexer, fechado, onChanged, say }: { svc: any;
                 <div className="peca-res-l">
                   {res.map((it: any) => (
                     <button key={it.id} type="button" className="peca-res" onClick={() => { setSel(it); setQtd('1'); op.current = novoOpId() }}>
+                      {it.thumb && <img className="peca-res-img" src={it.thumb} alt="" loading="lazy" />}
                       <span><strong>{it.name}</strong><small>{[it.sku, it.brand, it.location].filter(Boolean).join(' · ')}</small></span>
                       <span><strong className={it.qty <= 0 ? 'zero' : ''}>há {fmtQtd(it.qty)}</strong><small>{it.salePrice != null ? fmtMT(it.salePrice) : 'sem preço'}</small></span>
                     </button>
