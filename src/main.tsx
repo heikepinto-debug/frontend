@@ -104,7 +104,7 @@ function Login() {
   )
 }
 
-type ListFilter = 'all' | 'draft' | 'diagnosis' | 'quote' | 'working' | 'qc' | 'ready' | 'delivered' | 'stale'
+type ListFilter = 'all' | 'draft' | 'diagnosis' | 'quote' | 'working' | 'qc' | 'ready' | 'delivered' | 'stale' | 'outside'
 
 // ── HOJE — o ecrã de entrada ─────────────────────────────────
 // Responde a «o que está à minha espera?». Os blocos vêm do servidor
@@ -119,6 +119,9 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
   drafts:    { um: 'Entrada por acabar', varios: 'Entradas por acabar', tom: 'grey', sub: 'Ficaram a meio' },
   mine:      { um: 'Carro com trabalho teu', varios: 'Carros com trabalho teu', tom: 'green' },
   stock:     { um: 'Alerta do stock', varios: 'Alertas do stock', tom: 'amber', sub: 'Peças por cobrar ou quantidades negativas' },
+  // (v129) carros que estão num fornecedor, e levantamentos em que alguma coisa não bateu (estes só o dono)
+  outside:   { um: 'Carro num fornecedor', varios: 'Carros em fornecedores', tom: 'blue', sub: 'Fora da oficina' },
+  handover_problems: { um: 'Levantamento com problemas', varios: 'Levantamentos com problemas', tom: 'amber', sub: 'Voltaram de um fornecedor com alguma coisa por resolver' },
 }
 const nomeCarro = (c: any) => [c.brand, c.model].filter(Boolean).join(' ') || c.plate || 'Carro'
 const MOTIVOS_PARADO = ['À espera de peça', 'À espera do cliente', 'À espera de pagamento', 'Trabalho demorado', 'Outro']
@@ -141,7 +144,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
   }
   const h = new Date().getHours()
   const saud = h < 12 ? 'Bom dia' : h < 19 ? 'Boa tarde' : 'Boa noite'
-  const needs: any[] = data?.needs || []
+  const needs: any[] = (data?.needs || []).filter((n: any) => NEED_TXT[n.key])      // um aviso que esta versão ainda não conhece não aparece em branco
   const total = needs.reduce((a, n) => a + n.count, 0)
   const abrir = (n: any) => {
     const um = n.count === 1 && n.cars?.[0]?.id
@@ -154,10 +157,12 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
     if (n.key === 'bookings') return onGo('bookings')
     if (n.key === 'drafts') return onList('draft')
     if (n.key === 'mine') return um ? onOpenCar(um) : onList('working')
+    if (n.key === 'outside') return um ? onOpenCar(um) : onList('outside')
+    if (n.key === 'handover_problems') return n.cars?.[0]?.id ? onOpenCar(n.cars[0].id) : undefined
   }
   const sub = (n: any) => {
     const t = NEED_TXT[n.key]
-    const nomes = (n.cars || []).map(nomeCarro).join(' · ')
+    const nomes = (n.cars || []).map((c: any) => nomeCarro(c) + (c.provider ? ` (${c.provider})` : '')).join(' · ')
     const mais = n.count > (n.cars || []).length && (n.cars || []).length ? ` e mais ${n.count - n.cars.length}` : ''
     const valor = n.key === 'collect' && n.total ? fmtMT(n.total) : ''
     return [nomes + mais, valor].filter(Boolean).join(' · ') || t?.sub || ''
@@ -198,8 +203,10 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
             <div className="need-chips">
               {needs.map(n => (
                 <button key={n.key} className="need-chip" onClick={() => abrir(n)} title={sub(n) || undefined}>
-                  <span className={`need-num t-${NEED_TXT[n.key]?.tom || 'grey'}`}>{n.count}</span>
-                  <span className="need-chip-txt">{n.count === 1 ? NEED_TXT[n.key]?.um : NEED_TXT[n.key]?.varios}{n.key === 'collect' && n.total ? <em> · {fmtMT(n.total)}</em> : null}</span>
+                  <span className={`need-num t-${n.key === 'outside' && n.late ? 'amber' : NEED_TXT[n.key]?.tom || 'grey'}`}>{n.count}</span>
+                  <span className="need-chip-txt">{n.count === 1 ? NEED_TXT[n.key]?.um : NEED_TXT[n.key]?.varios}{n.key === 'collect' && n.total ? <em> · {fmtMT(n.total)}</em> : null}
+                    {n.key === 'outside' && n.count === 1 && foraDias(n.cars?.[0]?.since) >= 1 ? <em> · {foraDias(n.cars[0].since) === 1 ? 'desde ontem' : foraHa(foraDias(n.cars[0].since))}</em> : null}
+                    {n.key === 'outside' && n.count > 1 && n.late ? <em> · {n.late} há {data?.stale?.days || 3} dias ou mais</em> : null}</span>
                 </button>
               ))}
             </div>
@@ -2385,7 +2392,8 @@ function ReceptionList({ onBack, onResume, onOpen, isOwner, onOpenOS, onSign, on
     : 'ready'
   const naOficina = rows.filter(r => r.status !== 'delivered' && r.status !== 'cancelled')
   const parado = (r: any) => r.status !== 'delivered' && r.status !== 'cancelled' && Number(r.idle_days || 0) >= prazo
-  const passa = (r: any, f: ListFilter) => f === 'all' ? (r.status !== 'delivered' && r.status !== 'cancelled') : f === 'stale' ? parado(r) : faseDe(r) === f
+  const laFora = (r: any) => !!r.out_provider && r.status !== 'delivered' && r.status !== 'cancelled'      // (v129) está num fornecedor
+  const passa = (r: any, f: ListFilter) => f === 'all' ? (r.status !== 'delivered' && r.status !== 'cancelled') : f === 'stale' ? parado(r) : f === 'outside' ? laFora(r) : faseDe(r) === f
   const conta = (f: ListFilter) => rows.filter(r => passa(r, f)).length
   const visiveis = rows.filter(r => passa(r, filter))
   const alternar = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -2416,7 +2424,7 @@ function ReceptionList({ onBack, onResume, onOpen, isOwner, onOpenOS, onSign, on
       sairSel(); load(search.trim())
     } catch (e: any) { erro(e?.message || 'Não foi possível concluir.') }
   }
-  const CHIPS: [ListFilter, string][] = [['all', 'Todos'], ['stale', 'Parados'], ['draft', 'Por acabar'], ['diagnosis', 'Diagnóstico'], ['quote', 'Orçamento'],
+  const CHIPS: [ListFilter, string][] = [['all', 'Todos'], ['stale', 'Parados'], ['outside', 'Em fornecedores'], ['draft', 'Por acabar'], ['diagnosis', 'Diagnóstico'], ['quote', 'Orçamento'],
     ['working', 'Em trabalho'], ['qc', 'QC'], ['ready', 'Prontos'], ['delivered', 'Entregues']]
 
   return (
@@ -2517,8 +2525,9 @@ function ReceptionList({ onBack, onResume, onOpen, isOwner, onOpenOS, onSign, on
                 </span>
                 <span className={`pill ph-${fase}`}>{rotulo}</span>
               </button>
-              {(r.priority_level === 'urgent' || r.priority_level === 'high' || r.is_non_runner) && (
+              {(r.priority_level === 'urgent' || r.priority_level === 'high' || r.is_non_runner || laFora(r)) && (
                 <div className="car-tags">
+                  {laFora(r) && <span className="badge-fora"><i className="ti ti-building-store" aria-hidden="true"></i> Em {r.out_provider} · {foraHa(foraDias(r.out_since))}</span>}
                   {(r.priority_level === 'urgent' || r.priority_level === 'high') && <span className={`list-prio p-${r.priority_level}`}>{r.priority_level === 'urgent' ? 'URGENTE' : 'PRIORIDADE ALTA'}</span>}
                   {r.is_non_runner && <span className="badge-nr"><i className="ti ti-engine-off" aria-hidden="true"></i> Não funciona</span>}
                 </div>
@@ -3721,7 +3730,7 @@ function SuppliersPage({ onBack }: { onBack: () => void }) {
         <h2 style={{ margin: 0, fontSize: 18 }}>Fornecedores</h2><span />
       </div>
       {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
-      <p className="hint" style={{ marginBottom: 12 }}>Os sítios para onde envias serviços terceirizados — como o skim dos discos.</p>
+      <p className="hint" style={{ marginBottom: 12 }}>Os sítios para onde envias serviços terceirizados (como o skim dos discos) e onde deixas carros.</p>
 
       {loading && <p className="hint">A carregar…</p>}
       {!loading && rows.length === 0 && !novo && <p className="hint">Ainda não há fornecedores.</p>}
@@ -3754,6 +3763,8 @@ function SuppliersPage({ onBack }: { onBack: () => void }) {
           <i className="ti ti-plus" aria-hidden="true"></i> Novo fornecedor
         </button>
       )}
+
+      <ForaListaConferir say={(k, t) => setMsg({ kind: k, text: t })} />
     </main>
   )
 }
@@ -6336,7 +6347,7 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
         )}
 
         {anual && dono && !editId && f.flow === 'cost' && (
-          <div className="lanc-neutral-note lanc-anual-nota">Conta anual (licença, seguro): escreve o <strong>valor inteiro</strong> que pagaste e, em baixo, a <strong>data do pagamento</strong> (pode ser de há meses) e por quantos meses se reparte. Nas contas pesa uma parte em cada mês, desde o mês do pagamento; o dinheiro só conta no mês em que saiu.</div>
+          <div className="lanc-neutral-note lanc-anual-nota">Conta de vários meses (licença, seguro): escreve o <strong>valor inteiro</strong> que pagaste e, em baixo, a <strong>data do pagamento</strong> (pode ser de há meses) e por quantos meses se reparte: 3, 6, 12 ou os que forem. Nas contas pesa uma parte em cada mês, desde o mês do pagamento; o dinheiro só conta no mês em que saiu.</div>
         )}
         {!editId && (carroTxt || (outroDia && !linha)) && (
           <div className="lanc-ctx">
@@ -6571,11 +6582,16 @@ function Lancar({ onBack, editEntry, onEditDone, backLabel, anual, linha }: { on
             </div>
             {dono && f.flow === 'cost' && (
               <div className="lanc-repartir">
-                <label className="fl" htmlFor="lanc-rep">Repartir por meses <span className="opt-tag">contas anuais</span></label>
-                <div className="dias-in"><input id="lanc-rep" type="number" min={0} max={120} inputMode="numeric" value={f.spreadMonths} onChange={e => setF({ ...f, spreadMonths: e.target.value })} placeholder="—" /><span>meses</span></div>
+                <label className="fl" htmlFor="lanc-rep">Repartir por meses <span className="opt-tag">licenças, seguros</span></label>
+                <div className="lanc-rep-linha">
+                  <div className="dias-in"><input id="lanc-rep" type="number" min={0} max={120} inputMode="numeric" value={f.spreadMonths} onChange={e => setF({ ...f, spreadMonths: e.target.value })} placeholder="—" /><span>meses</span></div>
+                  <div className="lanc-rep-atalhos" role="group" aria-label="Meses mais usados">
+                    {[3, 6, 12].map(n => <button type="button" key={n} className={`chip ${String(f.spreadMonths) === String(n) ? 'on' : ''}`} aria-pressed={String(f.spreadMonths) === String(n)} onClick={() => setF({ ...f, spreadMonths: String(f.spreadMonths) === String(n) ? '' : String(n) })}>{n}</button>)}
+                  </div>
+                </div>
                 <div className="lanc-nature">{(() => {
                   const n = parseInt(String(f.spreadMonths), 10) || 0
-                  if (n < 2) return 'Para licenças e seguros pagos uma vez por ano: o dinheiro sai agora, mas nas contas pesa um bocado em cada mês.'
+                  if (n < 2) return 'Para o que se paga de uma vez e serve vários meses (licenças, seguros): o dinheiro sai agora, mas nas contas pesa uma parte em cada mês.'
                   const liq = valForm > 0 ? valForm - ivaForm : 0
                   return liq > 0 ? `Pesa ${fmtMT(Math.round(liq / n * 100) / 100)} em cada mês, durante ${n} meses, a começar no mês do pagamento${ivaForm > 0 ? ' (sem IVA)' : ''}.` : `Pesa uma parte igual em cada um dos ${n} meses, a começar no mês do pagamento.`
                 })()}</div>
@@ -8387,7 +8403,7 @@ function TrendChart({ data }: { data: any[] }) {
 
 // ── Custos fixos do mês (v115) ───────────────────────────────
 // O que a oficina paga todos os meses: lança-se daqui com um toque (o valor pode mudar, como nos
-// salários), e o que falta lançar entra na previsão. Em baixo, as contas anuais repartidas pelos meses.
+// salários), e o que falta lançar entra na previsão. Em baixo, as contas pagas de uma vez e repartidas pelos meses.
 function FixosMes({ d, mes, hoje, onChanged, say, onLancarAnual, onSalarios }: { d: any; mes: string; hoje: string; onChanged: () => Promise<void> | void; say: (k: 'err' | 'ok', t: string) => void; onLancarAnual?: () => void; onSalarios?: () => void }) {
   const mesMais = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); const i = y * 12 + (m - 1) + n; return `${Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}` }
   const F = d.fixos || { modelos: [], repartidos: [], contados: 0, porContar: 0, total: 0 }
@@ -8525,8 +8541,8 @@ function FixosMes({ d, mes, hoje, onChanged, say, onLancarAnual, onSalarios }: {
       )}
 
       <h2 className="sec-title" style={{ marginTop: 26 }}>Contas repartidas pelos meses</h2>
-      <p className="hint" style={{ margin: '0 0 10px' }}>Para o que se paga de uma vez e serve o ano inteiro (licenças, seguros). Lança o pagamento com a data em que foi feito, mesmo que tenha sido há meses: nas contas pesa uma parte em cada mês, e o dinheiro só conta no mês em que saiu.</p>
-      {onLancarAnual && <button className="chip chip-mais pf-anual" style={{ marginBottom: 12 }} onClick={onLancarAnual}><i className="ti ti-plus" aria-hidden="true"></i> Lançar conta anual</button>}
+      <p className="hint" style={{ margin: '0 0 10px' }}>Para o que se paga de uma vez e serve vários meses: 3, 6, 12 ou os que forem (licenças, seguros). Lança o pagamento com a data em que foi feito, mesmo que tenha sido há meses: nas contas pesa uma parte em cada mês, e o dinheiro só conta no mês em que saiu.</p>
+      {onLancarAnual && <button className="chip chip-mais pf-anual" style={{ marginBottom: 12 }} onClick={onLancarAnual}><i className="ti ti-plus" aria-hidden="true"></i> Lançar conta de vários meses</button>}
       {F.repartidos.length === 0 ? null : (
         <>
           <div className="lanc-recent">
@@ -9372,7 +9388,11 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
       if (r.jo?.diagnosis_notes) setNotes(r.jo.diagnosis_notes)
     }).catch((e: any) => setLoadError(e?.message || 'Erro de ligação')).finally(() => setLoading(false))
   }
-  useEffect(() => { load() }, [joId])
+  // (v129) as idas deste carro a fornecedores. Um servidor de antes do v129 não tem a rota: o bloco não aparece.
+  const [fora, setFora] = useState<any>(null)
+  const [foraModo, setForaModo] = useState<string | null>(null)
+  const loadFora = () => api(`/api/v1/os/${joId}/handovers`).then(r => { setFora(r); return r }).catch(() => { setFora(null); return null })
+  useEffect(() => { load(); setFora(null); setForaModo(null); loadFora() }, [joId])
 
   const startOS = async () => {
     setStarting(true)
@@ -9681,6 +9701,14 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
   // o dono salta o diagnóstico de onde estiver, enquanto o carro lá estiver
   if (passo && podePreco && (isDiag || isReview)) passo.alt = { btn: 'Saltar o diagnóstico', run: saltarDiag }
 
+  // (v129) o carro e os fornecedores: onde está, e o atalho no menu do carro para quem o gere
+  const foraLa = (fora?.handovers || []).find((h: any) => h.status === 'out'), foraMeio = !foraLa && (fora?.handovers || []).find((h: any) => h.status === 'draft')
+  const irFora = (m: string) => { setTab('trabalho'); setForaModo(m); setTimeout(() => document.getElementById('fora-bloco')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) }
+  const foraMenu: { modo: string; txt: string } | null = !fora?.canManage ? null
+    : foraLa ? { modo: 'levantar', txt: 'Levantar do fornecedor' }
+    : foraMeio ? { modo: 'entrega', txt: 'Continuar a entrega ao fornecedor' }
+    : fora.carOpen ? { modo: 'novo', txt: 'Deixar num fornecedor' } : null
+
   return (
     <main className="carro">
       {mudarFase && (
@@ -9716,6 +9744,7 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
             {menu && (
               <div className="pop-menu" role="menu">
                 {onOpenEntry && <button role="menuitem" onClick={() => { setMenu(false); onOpenEntry(joId) }}><i className="ti ti-file-text" aria-hidden="true"></i> Ver ficha de entrada</button>}
+                {foraMenu && <button role="menuitem" onClick={() => { setMenu(false); irFora(foraMenu.modo) }}><i className="ti ti-building-store" aria-hidden="true"></i> {foraMenu.txt}</button>}
                 {isOwner && !entregue && canDo('jobdelete:any') && <button role="menuitem" onClick={() => { setMenu(false); setMudarFase(true) }}><i className="ti ti-arrows-exchange" aria-hidden="true"></i> Mudar de fase</button>}
                 {isOwner && !entregue && <button role="menuitem" onClick={() => { setMenu(false); finalizar() }}><i className="ti ti-checkbox" aria-hidden="true"></i> Marcar como finalizada</button>}
               </div>
@@ -9743,6 +9772,26 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
           {onOpenEntry && <button className="btn-ghost btn-sm" onClick={() => onOpenEntry(data.visitaAnterior.id)}>Ver essa visita</button>}
         </div>
       )}
+
+      {(() => {
+        // (v129) o carro está num fornecedor (ou há uma entrega a meio): diz-se em qualquer separador
+        const la = foraLa, meio = foraMeio, ir = irFora
+        if (la) return (
+          <div className="gar-aviso fora-aviso" role="status">
+            <i className="ti ti-building-store" aria-hidden="true"></i>
+            <div><strong>Este carro está em {la.providerName}.</strong><p>Deixado a {diaPt(la.out.at)} ({foraHa(foraDias(la.out.at))}).</p></div>
+            {fora.canManage && !(aba === 'trabalho' && foraModo === 'levantar') && <button className="btn-ghost btn-sm" onClick={() => ir('levantar')}>Levantar</button>}
+          </div>
+        )
+        if (meio && fora.canManage && !(aba === 'trabalho' && foraModo === 'entrega')) return (
+          <div className="gar-aviso fim fora-aviso" role="status">
+            <i className="ti ti-pencil" aria-hidden="true"></i>
+            <div><strong>Há uma entrega a {meio.providerName} por concluir.</strong><p>O carro só conta como estando no fornecedor depois de concluída.</p></div>
+            <button className="btn-ghost btn-sm" onClick={() => ir('entrega')}>Continuar</button>
+          </div>
+        )
+        return null
+      })()}
 
       <div className="carro-tabs" role="tablist">
         {ABAS.map(([k, l, n]) => (
@@ -9854,6 +9903,9 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
 
             <h2 className="sec-title" style={{ marginTop: 22 }}>Peças a comprar</h2>
             <PartsToBuy services={data?.services || []} />
+
+            {/* (v129) quando o carro vai para outra oficina: como foi deixado e como voltou */}
+            <ForaDaOficina joId={joId} dados={fora} recarregar={loadFora} aoMudar={load} say={say} verFoto={setPhotoView} modo={foraModo} setModo={setForaModo} />
           </>
         )}
 
@@ -9896,7 +9948,7 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
 
       </div>
 
-      {passo && (
+      {passo && !(aba === 'trabalho' && fora && (foraModo === 'entrega' || foraModo === 'levantar' || foraModo === 'novo')) && (
         <div className="next-bar">
           <div className="next-bar-in">
             <div className="next-txt"><small>Próximo passo</small>{passo.txt}</div>
@@ -11961,6 +12013,773 @@ function PublicReport({ token }: { token: string }) {
 
 
 // ── Bootstrap ────────────────────────────────────────────────
+// ── O CARRO NUM FORNECEDOR (v129) ────────────────────────────
+// Quando o carro sai para outra oficina: regista-se como vai (a «entrada» ao contrário) e, ao
+// levantá-lo, confere-se o que foi pedido e o estado em que volta. O cliente não vê nada disto; o que
+// o fornecedor cobra lança-se no Lançar. A aplicação não muda a fase do carro sozinha.
+// A entrega guarda-se no servidor enquanto se preenche (e cada fotografia no momento em que é tirada):
+// se o telemóvel fechar a página ao abrir a câmara, continua-se de onde se ia.
+const FORA_ZONAS: { key: string; label: string }[] = [
+  { key: 'dash', label: 'Painel' }, { key: 'front', label: 'Frente' }, { key: 'rear', label: 'Traseira' },
+  { key: 'left', label: 'Lado esq.' }, { key: 'right', label: 'Lado dir.' },
+]
+const FORA_NOME_ZONA: Record<string, string> = { dash: 'Painel', front: 'Frente', rear: 'Traseira', left: 'Lado esq.', right: 'Lado dir.', damage: 'Dano', extra: 'Outra' }
+const FORA_RES: [string, string][] = [['done', 'Resolvido'], ['partial', 'Em parte'], ['not_done', 'Não resolvido']]
+const combPct = (n: any): string => (n == null ? '—' : `${Math.round(Number(n) / 8 * 100)}%`)
+const foraHa = (n: number): string => (n <= 0 ? 'hoje' : n === 1 ? 'ontem' : `há ${n} dias`)
+// Há quantos dias, pelo calendário de quem está a ver: deixado ontem às 18h é «ontem», mesmo que ainda não tenham passado 24 horas.
+const foraDias = (d: any): number => { if (!d) return 0; const a = new Date(d), h = new Date(); return Math.max(0, Math.round((new Date(h.getFullYear(), h.getMonth(), h.getDate()).getTime() - new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()) / 86400000)) }
+const diaPt = (d: any): string => (d ? dataPt(dataLocal(new Date(d))) : '')
+
+// O que não bateu num levantamento, por extenso — as mesmas contas que o servidor faz ao concluir.
+function foraPorque(h: any): string[] {
+  const p: string[] = []
+  const nao = (h.tasks || []).filter((t: any) => t.result === 'not_done').length, parte = (h.tasks || []).filter((t: any) => t.result === 'partial').length
+  if (nao) p.push(nao === 1 ? '1 trabalho não resolvido' : `${nao} trabalhos não resolvidos`)
+  if (parte) p.push(parte === 1 ? '1 trabalho resolvido só em parte' : `${parte} trabalhos resolvidos só em parte`)
+  const falta = (h.back?.items || []).filter((i: any) => i.ok === false).map((i: any) => i.label)
+  if (falta.length) p.push(`falta: ${falta.join(', ')}`)
+  if (h.back?.newDamage) p.push('danos novos')
+  if (h.back?.warnings && !h.out?.warnings) p.push('luzes de avaria que não estavam acesas à entrega')
+  if (h.back?.problem) p.push('quem levantou o carro assinalou um problema')
+  return p
+}
+
+// Um erro do servidor traz a sua frase; quando não chega resposta nenhuma (sem rede), diz-se isso em vez do texto do browser.
+const foraErro = (e: any, senao: string): string => (e?.status || e?.local ? (e?.message || senao) : `${senao} Parece não haver ligação à internet: tenta outra vez.`)
+
+// Uma fotografia pronta a enviar: JPEG com 1600 px no lado maior (lê-se a matrícula e o painel, e segue depressa em dados móveis).
+const fotoParaEnvio = (file: Blob): Promise<string> => new Promise((resolve, reject) => {
+  const naoDeu = () => reject(Object.assign(new Error('Não consegui ler esta fotografia. Tira outra.'), { local: true }))
+  try {
+    const img = new Image(), url = URL.createObjectURL(file)
+    img.onload = () => { URL.revokeObjectURL(url); const g = jpegDe(img, 1600, 0.82); g ? resolve(g.b64) : naoDeu() }
+    img.onerror = () => { URL.revokeObjectURL(url); naoDeu() }
+    img.src = url
+  } catch { naoDeu() }
+})
+
+// O que ainda vai a caminho do servidor (o que se preencheu, fotografias). Quem volta a abrir um formulário espera
+// por isto antes de ler: sem essa espera, mudar de separador e voltar depressa mostrava o que havia ANTES da última
+// mexida — e a mexida seguinte gravava por cima.
+const foraEmCurso = new Set<Promise<any>>()
+const foraACaminho = <T,>(p: Promise<T>): Promise<T> => { foraEmCurso.add(p); p.then(() => foraEmCurso.delete(p), () => foraEmCurso.delete(p)); return p }
+
+// Guarda sozinho o que se vai preenchendo: pouco depois da última mexida, e ao sair do formulário.
+function useGuardarSozinho(url: string, corpo: any) {
+  const texto = JSON.stringify(corpo)
+  const guardado = useRef(texto), agora = useRef(texto), relogio = useRef<any>(null), emCurso = useRef<Promise<any> | null>(null), parado = useRef(false)
+  agora.current = texto
+  const assentar = async () => {
+    if (relogio.current) { clearTimeout(relogio.current); relogio.current = null }
+    if (emCurso.current) { try { await emCurso.current } catch { /* segue */ } }
+  }
+  const gravar = async (): Promise<boolean> => {
+    await assentar()
+    const t = agora.current
+    if (parado.current || t === guardado.current) return true
+    const p = foraACaminho(api(url, { method: 'PATCH', body: t }).then(() => { guardado.current = t; return true }).catch(() => false))
+    emCurso.current = p
+    const ok = await p
+    if (emCurso.current === p) emCurso.current = null
+    return ok
+  }
+  useEffect(() => {
+    if (parado.current || texto === guardado.current) return
+    relogio.current = setTimeout(() => { relogio.current = null; gravar() }, 900)
+    return () => { if (relogio.current) { clearTimeout(relogio.current); relogio.current = null } }
+  }, [texto])
+  useEffect(() => () => { foraACaminho(gravar()) }, [])      // ao sair: fica logo marcado como «a caminho», para quem reabrir esperar por ele
+  return { gravar, assentar, parar: () => { parado.current = true; if (relogio.current) { clearTimeout(relogio.current); relogio.current = null } } }
+}
+
+function SimNao({ valor, onChange, nome }: { valor: boolean | null; onChange: (v: boolean) => void; nome: string }) {
+  return (
+    <div className="seg-row fora-sn" role="group" aria-label={nome}>
+      <button type="button" className={`seg ${valor === false ? 'on' : ''}`} aria-pressed={valor === false} onClick={() => onChange(false)}>Não</button>
+      <button type="button" className={`seg ${valor === true ? 'on' : ''}`} aria-pressed={valor === true} onClick={() => onChange(true)}>Sim</button>
+    </div>
+  )
+}
+
+function ForaCombustivel({ valor, onChange, nome }: { valor: number | null; onChange: (v: number) => void; nome: string }) {
+  return (
+    <div className="fuel-segs" role="group" aria-label={nome}>
+      {Array.from({ length: 8 }).map((_, i) => <button type="button" key={i} className={`fs ${valor != null && i < valor ? 'on' : ''}`} aria-label={`${Math.round((i + 1) / 8 * 100)}%`} aria-pressed={valor === i + 1} onClick={() => onChange(i + 1)} />)}
+    </div>
+  )
+}
+
+// O fornecedor: um da lista da oficina, ou um nome escrito à mão.
+type ForaForn = { id: string; outro: boolean; nome: string }
+function ForaFornecedor({ forns, valor, onChange, base }: { forns: any[]; valor: ForaForn; onChange: (v: ForaForn) => void; base: string }) {
+  const aMao = forns.length === 0 || valor.outro
+  return (
+    <>
+      {forns.length > 0 && (
+        <select id={`${base}-forn`} aria-label="Fornecedor" value={valor.outro ? '__outro' : valor.id} onChange={e => onChange(e.target.value === '__outro' ? { id: '', outro: true, nome: valor.nome } : { id: e.target.value, outro: false, nome: '' })}>
+          <option value="">— escolher —</option>
+          {forns.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <option value="__outro">Outro (escrever o nome)</option>
+        </select>
+      )}
+      {aMao && <input id={`${base}-forn-nome`} aria-label="Nome do fornecedor" style={forns.length ? { marginTop: 8 } : undefined} value={valor.nome} maxLength={160} onChange={e => onChange({ id: '', outro: true, nome: e.target.value })} placeholder="ex.: Rectificadora Central" />}
+    </>
+  )
+}
+
+// As fotografias de um momento (a entrega ou o levantamento). As que têm lugar marcado repetem-se tocando-lhes;
+// as soltas (danos, outras) juntam-se e tiram-se uma a uma. Cada uma segue para o servidor logo que é tirada.
+function ForaFotos({ hid, momento, fotos, setFotos, zonas, obrig, solta, soltaTxt, say, verFoto, antes }: {
+  hid: string; momento: 'out' | 'back'; fotos: any[]; setFotos: (f: (a: any[]) => any[]) => void
+  zonas: string[]; obrig: string[]; solta?: 'damage' | 'extra'; soltaTxt?: string
+  say: (k: 'err' | 'ok', t: string) => void; verFoto: (u: string) => void; antes?: () => void
+}) {
+  const inp = useRef<HTMLInputElement>(null), alvo = useRef('')
+  const [aEnviar, setAEnviar] = useState<string | null>(null)
+  const tirar = (z: string) => { if (aEnviar) return; antes?.(); alvo.current = z; inp.current?.click() }
+  const enviar = async (file?: File | null) => {
+    const z = alvo.current
+    if (!file || !z) return
+    setAEnviar(z)
+    try {
+      const b64 = await fotoParaEnvio(file)
+      const r = await api(`/api/v1/handovers/${hid}/photos`, { method: 'POST', body: JSON.stringify({ moment: momento, zone: z, imageBase64: b64 }) })
+      const fixa = zonas.includes(z)
+      setFotos(a => [...a.filter(f => !(fixa && f.zone === z)), r.photo])
+    } catch (e: any) { say('err', foraErro(e, 'A fotografia não seguiu.')) }
+    finally { setAEnviar(null) }
+  }
+  const tira = async (p: any) => {
+    try { await api(`/api/v1/handovers/photos/${p.id}`, { method: 'DELETE' }); setFotos(a => a.filter(f => f.id !== p.id)) }
+    catch (e: any) { say('err', foraErro(e, 'Não foi possível tirar a fotografia.')) }
+  }
+  const soltas = solta ? fotos.filter(f => f.zone === solta) : []
+  return (
+    <div className="fora-fotos">
+      <input ref={inp} type="file" accept="image/*" capture="environment" hidden onChange={e => { foraACaminho(enviar(e.target.files?.[0])); e.target.value = '' }} />
+      {zonas.length > 0 && (
+        <div className="photo-grid">
+          {zonas.map(z => {
+            const f = fotos.find(x => x.zone === z), nome = FORA_NOME_ZONA[z] || z
+            return (
+              <button type="button" key={z} data-zona={z} className={`photo-slot ${f ? 'done' : ''}`} disabled={!!aEnviar} onClick={() => tirar(z)} aria-label={`${f ? 'Repetir a fotografia' : 'Tirar a fotografia'}: ${nome}`}>
+                {aEnviar === z ? <span className="photo-icon"><i className="ti ti-loader-2 spin" aria-hidden="true"></i></span>
+                  : f?.url ? <img src={f.url} alt={nome} />
+                  : <span className="photo-icon"><i className={`ti ${f ? 'ti-photo-check' : 'ti-camera'}`} aria-hidden="true"></i></span>}
+                <span>{nome}{obrig.includes(z) && !f ? <em className="req"> *</em> : null}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {solta && (
+        <div className="fora-soltas">
+          {soltas.map(f => (
+            <div key={f.id} className="fora-solta">
+              <button type="button" className="fora-solta-img" onClick={() => f.url && verFoto(f.url)} aria-label="Ver a fotografia">{f.url ? <img src={f.url} alt="" /> : <i className="ti ti-photo-check" aria-hidden="true"></i>}</button>
+              <button type="button" className="fora-solta-x" aria-label="Tirar esta fotografia" onClick={() => tira(f)}><i className="ti ti-x" aria-hidden="true"></i></button>
+            </div>
+          ))}
+          <button type="button" className="fora-solta-mais" data-zona={solta} disabled={!!aEnviar} onClick={() => tirar(solta)}>
+            <i className={`ti ${aEnviar === solta ? 'ti-loader-2 spin' : 'ti-camera-plus'}`} aria-hidden="true"></i><span>{soltaTxt || 'Juntar fotografia'}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ForaFalta({ falta, tentou }: { falta: string[]; tentou: boolean }) {
+  if (!falta.length) return <div className="count-bar ok fora-falta"><i className="ti ti-circle-check" aria-hidden="true"></i><span>Está tudo preenchido.</span></div>
+  if (!tentou) return null
+  return <div className="count-bar bad fora-falta" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>Falta: {falta.join('; ')}.</span></div>
+}
+
+// ── A ENTREGA: como o carro fica no fornecedor ───────────────
+function ForaEntrega({ h, dados, say, verFoto, onFim, onFechar, onDesistir }: { h: any; dados: any; say: (k: 'err' | 'ok', t: string) => void; verFoto: (u: string) => void; onFim: (nome: string) => void; onFechar: () => void; onDesistir: (parar: () => void) => void }) {
+  const forns: any[] = dados.suppliers || []
+  const svcs: any[] = (dados.services || []).filter((s: any) => s.status !== 'not_done')
+  const t0: any[] = h.tasks || []
+  const [forn, setForn] = useState<ForaForn>({ id: h.supplierId || '', outro: !h.supplierId, nome: h.supplierId ? '' : (h.providerName || '') })
+  const [svcSel, setSvcSel] = useState<string[]>(t0.filter(t => t.serviceId).map(t => t.serviceId))
+  const [outros, setOutros] = useState<string[]>(() => { const l = t0.filter(t => !t.serviceId).map(t => t.label); return l.length || svcs.length ? l : [''] })
+  const [instr, setInstr] = useState(h.workNote || '')
+  const [km, setKm] = useState(h.out.km != null ? String(h.out.km) : '')
+  const [fuel, setFuel] = useState<number | null>(h.out.fuel ?? null)
+  const [luzes, setLuzes] = useState<boolean | null>(h.out.warnings ?? null)
+  const [luzesNota, setLuzesNota] = useState(h.out.warningsNote || '')
+  const [itens, setItens] = useState<{ label: string; with: boolean }[]>(h.out.items || [])
+  const [itensNota, setItensNota] = useState(h.out.itemsNote || '')
+  const [novoItem, setNovoItem] = useState('')
+  const [danos, setDanos] = useState(h.out.damageNote || '')
+  const [quem, setQuem] = useState(h.out.receiver || '')
+  const [obs, setObs] = useState(h.out.note || '')
+  const [fotos, setFotos] = useState<any[]>(h.out.photos || [])
+  const [assinar, setAssinar] = useState(false)
+  const [sig, setSig] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [tentou, setTentou] = useState(false)
+
+  const nomeForn = forn.id ? (forns.find(s => s.id === forn.id)?.name || h.providerName) : forn.nome.trim()
+  const tarefas = [...svcs.filter(s => svcSel.includes(s.id)).map(s => ({ serviceId: s.id })), ...outros.map(l => l.trim()).filter(Boolean).map(label => ({ label }))]
+  const corpo = {
+    ...(forn.id ? { supplierId: forn.id } : forn.nome.trim() ? { supplierId: null, providerName: forn.nome.trim() } : {}),
+    workNote: instr, tasks: tarefas, km: km ? parseInt(km, 10) : null, fuel, warnings: luzes, warningsNote: luzes ? luzesNota : null,
+    items: itens, itemsNote: itensNota, damageNote: danos, receiver: quem, note: obs,
+  }
+  const auto = useGuardarSozinho(`/api/v1/handovers/${h.id}`, corpo)
+
+  const falta: string[] = []
+  if (!nomeForn) falta.push('o fornecedor')
+  if (!tarefas.length) falta.push('o que é para fazer')
+  if (!km) falta.push('os quilómetros')
+  if (fuel == null) falta.push('o combustível')
+  if (luzes == null) falta.push('dizer se há luzes de avaria no painel')
+  else if (luzes && !luzesNota.trim()) falta.push('dizer que luzes estão acesas')
+  const semFoto = FORA_ZONAS.filter(z => !fotos.some(f => f.zone === z.key))
+  if (semFoto.length) falta.push(semFoto.length === 1 ? `a fotografia: ${semFoto[0].label.toLowerCase()}` : `${semFoto.length} fotografias (${semFoto.map(z => z.label.toLowerCase()).join(', ')})`)
+  if (quem.trim().length < 2) falta.push('o nome de quem recebeu o carro')
+
+  const concluir = async () => {
+    setTentou(true)
+    if (falta.length || busy) return
+    setBusy(true)
+    try {
+      await auto.assentar()
+      await api(`/api/v1/handovers/${h.id}/out`, { method: 'POST', body: JSON.stringify({ ...corpo, ...(sig ? { signatureBase64: sig.split(',')[1] } : {}) }) })
+      auto.parar(); onFim(nomeForn)
+    } catch (e: any) { say('err', foraErro(e, 'Não foi possível concluir a entrega.')); setBusy(false) }
+  }
+  const fechar = async () => {
+    setBusy(true)
+    if (await auto.gravar()) onFechar()
+    else { setBusy(false); say('err', 'Não consegui guardar o que preencheste: parece não haver ligação à internet. Tenta outra vez antes de fechar.') }
+  }
+  const juntarItem = () => {
+    const l = novoItem.trim().replace(/\s+/g, ' ')
+    if (!l) return
+    if (!itens.some(i => i.label.toLowerCase() === l.toLowerCase())) setItens([...itens, { label: l, with: true }])
+    setNovoItem('')
+  }
+  const kmEntrada = dados.entry?.km
+  const vao = itens.filter(i => i.with).length
+
+  return (
+    <div className="fora-form" id="fora-entrega">
+      <div className="fora-form-top">
+        <strong>Deixar o carro num fornecedor</strong>
+        <span>Guarda-se sozinho enquanto preenches. Podes fechar e continuar depois.</span>
+      </div>
+
+      <section>
+        <h3>Fornecedor <span className="req">*</span></h3>
+        <ForaFornecedor forns={forns} valor={forn} onChange={setForn} base="fora-e" />
+      </section>
+
+      <section>
+        <h3>O que é para fazer <span className="req">*</span></h3>
+        {svcs.length > 0 && <p className="fora-sub">Dos serviços deste carro, os que o fornecedor vai fazer:</p>}
+        <div className="fora-lista">
+          {svcs.map(s => {
+            const on = svcSel.includes(s.id)
+            return (
+              <button type="button" key={s.id} className={`chk ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => setSvcSel(on ? svcSel.filter(x => x !== s.id) : [...svcSel, s.id])}>
+                <span className="chk-box">{on && <i className="ti ti-check" aria-hidden="true"></i>}</span>{s.name}
+              </button>
+            )
+          })}
+        </div>
+        {outros.map((l, i) => (
+          <div key={i} className="fora-linha">
+            <input aria-label="Outro trabalho pedido" value={l} maxLength={200} onChange={e => setOutros(outros.map((x, j) => (j === i ? e.target.value : x)))} placeholder="ex.: rectificar a cabeça do motor" />
+            <button type="button" className="btn-icon" aria-label="Tirar esta linha" onClick={() => setOutros(outros.filter((_, j) => j !== i))}><i className="ti ti-x" aria-hidden="true"></i></button>
+          </div>
+        ))}
+        {svcSel.length + outros.length < 20 && <button type="button" className="lanc-link fora-mais" onClick={() => setOutros([...outros, ''])}><i className="ti ti-plus" aria-hidden="true"></i> {svcs.length ? 'Outro trabalho, escrito à mão' : 'Outro trabalho'}</button>}
+        <label className="fl" htmlFor="fora-instr" style={{ marginTop: 12 }}>Instruções para o fornecedor <span className="opt-tag">opcional</span></label>
+        <textarea id="fora-instr" rows={2} maxLength={2000} value={instr} onChange={e => setInstr(e.target.value)} placeholder="ex.: não mexer na centralina; ligar antes de trocar peças" />
+      </section>
+
+      <section>
+        <h3>Como vai o carro</h3>
+        <div className="grid2">
+          <div>
+            <label className="fl" htmlFor="fora-km">Quilómetros <span className="req">*</span></label>
+            <input id="fora-km" inputMode="numeric" pattern="[0-9]*" value={km} onChange={e => setKm(soDigitos(e.target.value, 7))} placeholder="ex.: 87340" />
+            {kmEntrada != null && <p className={`fora-ref ${km && parseInt(km, 10) < kmEntrada ? 'aviso' : ''}`}>À entrada na oficina: {kmPt(kmEntrada)}{km && parseInt(km, 10) < kmEntrada ? '. Está a menos: confirma o número.' : ''}</p>}
+          </div>
+          <div>
+            <label className="fl">Combustível <span className="req">*</span>{fuel != null ? ` — ${combPct(fuel)}` : ''}</label>
+            <ForaCombustivel valor={fuel} onChange={setFuel} nome="Combustível à entrega" />
+          </div>
+        </div>
+        <label className="fl" style={{ marginTop: 14 }}>Há luzes de avaria acesas no painel? <span className="req">*</span></label>
+        <SimNao valor={luzes} onChange={setLuzes} nome="Luzes de avaria no painel" />
+        {luzes && <input id="fora-luzes" aria-label="Que luzes estão acesas" style={{ marginTop: 8 }} value={luzesNota} maxLength={1000} onChange={e => setLuzesNota(e.target.value)} placeholder="Quais? ex.: motor, ABS" />}
+        <label className="fl" htmlFor="fora-danos" style={{ marginTop: 14 }}>Danos que o carro já tem <span className="opt-tag">opcional</span></label>
+        <textarea id="fora-danos" rows={2} maxLength={2000} value={danos} onChange={e => setDanos(e.target.value)} placeholder="ex.: risco na porta esquerda, pára-choques de trás rachado" />
+        <ForaFotos hid={h.id} momento="out" fotos={fotos} setFotos={setFotos} zonas={[]} obrig={[]} solta="damage" soltaTxt="Fotografar um dano" say={say} verFoto={verFoto} antes={auto.gravar} />
+      </section>
+
+      <section>
+        <h3>O que vai com o carro</h3>
+        <p className="fora-sub">Marca o que fica no fornecedor com o carro. No levantamento confere-se uma a uma.</p>
+        <div className="fora-lista fora-itens">
+          {itens.map((it, i) => (
+            <button type="button" key={it.label} className={`chk ${it.with ? 'on' : ''}`} aria-pressed={it.with} onClick={() => setItens(itens.map((x, j) => (j === i ? { ...x, with: !x.with } : x)))}>
+              <span className="chk-box">{it.with && <i className="ti ti-check" aria-hidden="true"></i>}</span>{it.label}
+            </button>
+          ))}
+        </div>
+        <div className="fora-linha">
+          <input aria-label="Outra coisa que vai com o carro" value={novoItem} maxLength={60} onChange={e => setNovoItem(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); juntarItem() } }} placeholder="Outra coisa: ex.: peça nova na mala" />
+          <button type="button" className="btn-ghost btn-sm fora-juntar" disabled={!novoItem.trim() || itens.length >= 40} onClick={juntarItem}>Juntar</button>
+        </div>
+        <p className="fora-ref">{vao === 0 ? 'Nada marcado: o carro vai sem acessórios.' : vao === 1 ? 'Vai 1 coisa com o carro.' : `Vão ${vao} coisas com o carro.`}</p>
+      </section>
+
+      <section>
+        <h3>Fotografias <span className="req">*</span></h3>
+        <p className="fora-sub">O painel com a ignição ligada (quilómetros e luzes à vista) e as quatro faces do carro.</p>
+        <ForaFotos hid={h.id} momento="out" fotos={fotos} setFotos={setFotos} zonas={FORA_ZONAS.map(z => z.key)} obrig={FORA_ZONAS.map(z => z.key)} solta="extra" soltaTxt="Outra fotografia" say={say} verFoto={verFoto} antes={auto.gravar} />
+      </section>
+
+      <section>
+        <h3>Quem recebeu o carro <span className="req">*</span></h3>
+        <input id="fora-quem" aria-label="Nome de quem recebeu o carro" value={quem} maxLength={160} onChange={e => setQuem(e.target.value)} placeholder="Nome da pessoa no fornecedor" />
+        {assinar
+          ? <div className="fora-sig"><label className="fl">Assinatura de quem recebeu <span className="opt-tag">opcional</span></label><SignaturePad onChange={setSig} /></div>
+          : <button type="button" className="lanc-link fora-mais" onClick={() => setAssinar(true)}><i className="ti ti-signature" aria-hidden="true"></i> Recolher a assinatura (opcional)</button>}
+        <label className="fl" htmlFor="fora-obs" style={{ marginTop: 12 }}>Observações <span className="opt-tag">opcional</span></label>
+        <textarea id="fora-obs" rows={2} maxLength={2000} value={obs} onChange={e => setObs(e.target.value)} placeholder="ex.: ficaram de ligar na sexta" />
+      </section>
+
+      <ForaFalta falta={falta} tentou={tentou} />
+      <button type="button" className="btn-primary fora-concluir" disabled={busy} onClick={concluir}>{busy ? 'A guardar…' : 'Concluir: o carro fica no fornecedor'}</button>
+      <div className="fora-form-fim">
+        <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={fechar}>Fechar e continuar depois</button>
+        <button type="button" className="btn-ghost btn-sm danger" disabled={busy} onClick={() => onDesistir(auto.parar)}>Desistir desta entrega</button>
+      </div>
+    </div>
+  )
+}
+
+// ── O LEVANTAMENTO: conferir o trabalho e o carro ────────────
+function ForaLevantar({ h, say, verFoto, onFim, onFechar }: { h: any; say: (k: 'err' | 'ok', t: string) => void; verFoto: (u: string) => void; onFim: (r: any) => void; onFechar: () => void }) {
+  const tarefas: any[] = h.tasks || []
+  const foram: string[] = (h.out.items || []).filter((i: any) => i.with).map((i: any) => i.label)
+  const [res, setRes] = useState<Record<string, { result: string | null; note: string }>>(() => Object.fromEntries(tarefas.map(t => [t.id, { result: t.result || null, note: t.resultNote || '' }])))
+  const [km, setKm] = useState(h.back.km != null ? String(h.back.km) : '')
+  const [fuel, setFuel] = useState<number | null>(h.back.fuel ?? null)
+  const [luzes, setLuzes] = useState<boolean | null>(h.back.warnings ?? null)
+  const [luzesNota, setLuzesNota] = useState(h.back.warningsNote || '')
+  const [itens, setItens] = useState<Record<string, boolean | null>>(() => {
+    const m: Record<string, boolean | null> = {}
+    for (const l of foram) m[l] = null
+    for (const i of h.back.items || []) if (i.label in m) m[i.label] = i.ok === true
+    return m
+  })
+  const [danoNovo, setDanoNovo] = useState<boolean | null>(h.back.newDamage ?? null)
+  const [danoNota, setDanoNota] = useState(h.back.damageNote || '')
+  const [quem, setQuem] = useState(h.back.giver || '')
+  const [problema, setProblema] = useState(!!h.back.problem)
+  const [obs, setObs] = useState(h.back.note || '')
+  const [fotos, setFotos] = useState<any[]>(h.back.photos || [])
+  const [assinar, setAssinar] = useState(false)
+  const [sig, setSig] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [tentou, setTentou] = useState(false)
+
+  const corpo = {
+    taskResults: tarefas.map(t => ({ id: t.id, result: res[t.id]?.result || null, resultNote: res[t.id]?.result && res[t.id].result !== 'done' ? res[t.id].note : null })),
+    backKm: km ? parseInt(km, 10) : null, backFuel: fuel, backWarnings: luzes, backWarningsNote: luzes ? luzesNota : null,
+    backItems: foram.filter(l => itens[l] != null).map(l => ({ label: l, ok: itens[l] === true })),
+    backNewDamage: danoNovo, backDamageNote: danoNovo ? danoNota : null, backGiver: quem, backProblem: problema, backNote: obs,
+  }
+  const auto = useGuardarSozinho(`/api/v1/handovers/${h.id}`, corpo)
+  const kmN = km ? parseInt(km, 10) : null
+
+  const falta: string[] = []
+  if (tarefas.some(t => !res[t.id]?.result)) falta.push('dizer como ficou cada trabalho pedido')
+  if (kmN == null) falta.push('os quilómetros')
+  else if (h.out.km != null && kmN < h.out.km) falta.push(`os quilómetros certos (à entrega tinha ${kmPt(h.out.km)})`)
+  if (fuel == null) falta.push('o combustível')
+  if (luzes == null) falta.push('dizer se há luzes de avaria no painel')
+  else if (luzes && !luzesNota.trim()) falta.push('dizer que luzes estão acesas')
+  if (foram.some(l => itens[l] == null)) falta.push('conferir tudo o que foi com o carro')
+  if (danoNovo == null) falta.push('dizer se há danos novos')
+  else if (danoNovo) {
+    if (!danoNota.trim()) falta.push('descrever os danos novos')
+    if (!fotos.some(f => f.zone === 'damage')) falta.push('a fotografia dos danos novos')
+  }
+  if (!fotos.some(f => f.zone === 'dash')) falta.push('a fotografia do painel')
+  if (problema && !obs.trim()) falta.push('dizer nas observações qual é o problema')
+
+  // o que já se vê que não bate — para quem levanta saber, antes de concluir, o que fica assinalado
+  const porque = foraPorque({ tasks: tarefas.map(t => ({ result: res[t.id]?.result })), out: h.out, back: { items: corpo.backItems, newDamage: danoNovo, warnings: luzes, problem: problema } })
+
+  const concluir = async () => {
+    setTentou(true)
+    if (falta.length || busy) return
+    setBusy(true)
+    try {
+      await auto.assentar()
+      const r = await api(`/api/v1/handovers/${h.id}/back`, { method: 'POST', body: JSON.stringify({ ...corpo, ...(sig ? { signatureBase64: sig.split(',')[1] } : {}) }) })
+      auto.parar(); onFim(r)
+    } catch (e: any) { say('err', foraErro(e, 'Não foi possível concluir o levantamento.')); setBusy(false) }
+  }
+  const fechar = async () => {
+    setBusy(true)
+    if (await auto.gravar()) onFechar()
+    else { setBusy(false); say('err', 'Não consegui guardar o que preencheste: parece não haver ligação à internet. Tenta outra vez antes de fechar.') }
+  }
+
+  return (
+    <div className="fora-form" id="fora-levantar">
+      <div className="fora-form-top">
+        <strong>Levantar de {h.providerName}</strong>
+        <span>Lá desde {diaPt(h.out.at)} ({foraHa(foraDias(h.out.at))}). Confere o trabalho e o carro antes de o trazer.</span>
+      </div>
+
+      <section>
+        <h3>O trabalho pedido <span className="req">*</span></h3>
+        {h.workNote && <p className="fora-sub">Instruções dadas: {h.workNote}</p>}
+        {tarefas.map(t => {
+          const r = res[t.id] || { result: null, note: '' }
+          return (
+            <div key={t.id} className="fora-tarefa" data-tarefa={t.label}>
+              <div className="fora-tarefa-nome">{t.label}</div>
+              <div className="seg-row fora-res" role="group" aria-label={`Como ficou: ${t.label}`}>
+                {FORA_RES.map(([k, l]) => <button type="button" key={k} className={`seg ${r.result === k ? 'on' : ''} r-${k}`} aria-pressed={r.result === k} onClick={() => setRes({ ...res, [t.id]: { ...r, result: k } })}>{l}</button>)}
+              </div>
+              {r.result && r.result !== 'done' && <input aria-label={`O que ficou por resolver: ${t.label}`} style={{ marginTop: 8 }} value={r.note} maxLength={1000} onChange={e => setRes({ ...res, [t.id]: { ...r, note: e.target.value } })} placeholder="O que ficou por resolver?" />}
+            </div>
+          )
+        })}
+      </section>
+
+      <section>
+        <h3>Como volta o carro</h3>
+        <div className="grid2">
+          <div>
+            <label className="fl" htmlFor="fora-bkm">Quilómetros <span className="req">*</span></label>
+            <input id="fora-bkm" inputMode="numeric" pattern="[0-9]*" value={km} onChange={e => setKm(soDigitos(e.target.value, 7))} placeholder={h.out.km != null ? `à entrega: ${h.out.km}` : ''} />
+            {h.out.km != null && <p className={`fora-ref ${kmN != null && kmN < h.out.km ? 'aviso' : ''}`}>
+              {kmN == null ? `À entrega: ${kmPt(h.out.km)}.` : kmN < h.out.km ? `À entrega tinha ${kmPt(h.out.km)}: não pode ter menos.` : `À entrega: ${kmPt(h.out.km)}. Fez ${kmPt(kmN - h.out.km)} lá fora.`}</p>}
+          </div>
+          <div>
+            <label className="fl">Combustível <span className="req">*</span>{fuel != null ? ` — ${combPct(fuel)}` : ''}</label>
+            <ForaCombustivel valor={fuel} onChange={setFuel} nome="Combustível ao levantar" />
+            {h.out.fuel != null && <p className="fora-ref">À entrega: {combPct(h.out.fuel)}.</p>}
+          </div>
+        </div>
+        <label className="fl" style={{ marginTop: 14 }}>Há luzes de avaria acesas no painel? <span className="req">*</span></label>
+        <SimNao valor={luzes} onChange={setLuzes} nome="Luzes de avaria no painel" />
+        {luzes && <input id="fora-bluzes" aria-label="Que luzes estão acesas" style={{ marginTop: 8 }} value={luzesNota} maxLength={1000} onChange={e => setLuzesNota(e.target.value)} placeholder="Quais? ex.: motor, ABS" />}
+        <p className="fora-ref">À entrega: {h.out.warnings ? `acesas (${h.out.warningsNote || 'sem descrição'})` : 'nenhuma luz de avaria'}.</p>
+      </section>
+
+      <section>
+        <h3>O que foi com o carro{foram.length > 0 && <span className="req"> *</span>}</h3>
+        {foram.length === 0 ? <p className="fora-sub">Não ficou nada registado como tendo ido com o carro.</p> : foram.map(l => (
+          <div key={l} className="fora-item" data-item={l}>
+            <span>{l}</span>
+            <div className="seg-row" role="group" aria-label={`Conferir: ${l}`}>
+              <button type="button" className={`seg ${itens[l] === true ? 'on' : ''}`} aria-pressed={itens[l] === true} onClick={() => setItens({ ...itens, [l]: true })}>Está</button>
+              <button type="button" className={`seg ${itens[l] === false ? 'on' : ''} r-not_done`} aria-pressed={itens[l] === false} onClick={() => setItens({ ...itens, [l]: false })}>Falta</button>
+            </div>
+          </div>
+        ))}
+        {h.out.itemsNote && <p className="fora-ref">Nota da entrega: {h.out.itemsNote}</p>}
+      </section>
+
+      <section>
+        <h3>Danos novos <span className="req">*</span></h3>
+        <p className="fora-sub">{h.out.damageNote ? `À entrega já tinha: ${h.out.damageNote}` : 'À entrega não ficou nenhum dano registado.'}</p>
+        <SimNao valor={danoNovo} onChange={setDanoNovo} nome="Há danos novos" />
+        {danoNovo && (
+          <>
+            <textarea id="fora-bdanos" aria-label="Descrição dos danos novos" style={{ marginTop: 8 }} rows={2} maxLength={2000} value={danoNota} onChange={e => setDanoNota(e.target.value)} placeholder="O que apareceu de novo? ex.: amolgadela no pára-choques da frente" />
+            <ForaFotos hid={h.id} momento="back" fotos={fotos} setFotos={setFotos} zonas={[]} obrig={[]} solta="damage" soltaTxt="Fotografar o dano" say={say} verFoto={verFoto} antes={auto.gravar} />
+          </>
+        )}
+      </section>
+
+      <section>
+        <h3>Fotografias <span className="req">*</span></h3>
+        <p className="fora-sub">O painel com a ignição ligada não pode faltar. As quatro faces servem para comparar com a entrega.</p>
+        <ForaFotos hid={h.id} momento="back" fotos={fotos} setFotos={setFotos} zonas={FORA_ZONAS.map(z => z.key)} obrig={['dash']} solta="extra" soltaTxt="Outra fotografia" say={say} verFoto={verFoto} antes={auto.gravar} />
+      </section>
+
+      <section>
+        <h3>Para fechar</h3>
+        <label className="fl" htmlFor="fora-bquem">Quem entregou o carro <span className="opt-tag">opcional</span></label>
+        <input id="fora-bquem" value={quem} maxLength={160} onChange={e => setQuem(e.target.value)} placeholder="Nome da pessoa no fornecedor" />
+        {assinar
+          ? <div className="fora-sig"><label className="fl">Assinatura de quem entregou <span className="opt-tag">opcional</span></label><SignaturePad onChange={setSig} /></div>
+          : <button type="button" className="lanc-link fora-mais" onClick={() => setAssinar(true)}><i className="ti ti-signature" aria-hidden="true"></i> Recolher a assinatura (opcional)</button>}
+        <button type="button" className={`chk fora-problema ${problema ? 'on' : ''}`} aria-pressed={problema} onClick={() => setProblema(!problema)}>
+          <span className="chk-box">{problema && <i className="ti ti-check" aria-hidden="true"></i>}</span>Há outro problema a assinalar ao dono
+        </button>
+        <label className="fl" htmlFor="fora-bobs" style={{ marginTop: 12 }}>Observações {problema ? <span className="req">*</span> : <span className="opt-tag">opcional</span>}</label>
+        <textarea id="fora-bobs" rows={2} maxLength={2000} value={obs} onChange={e => setObs(e.target.value)} placeholder={problema ? 'Qual é o problema?' : 'ex.: o fornecedor recomenda trocar as pastilhas'} />
+      </section>
+
+      {porque.length > 0 && <div className="fora-veredicto" role="status"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>Fica assinalado para o dono: {porque.join('; ')}.</span></div>}
+      <ForaFalta falta={falta} tentou={tentou} />
+      <button type="button" className="btn-primary fora-concluir" disabled={busy} onClick={concluir}>{busy ? 'A guardar…' : 'Concluir o levantamento'}</button>
+      <div className="fora-form-fim">
+        <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={fechar}>Fechar e continuar depois</button>
+      </div>
+    </div>
+  )
+}
+
+// ── O registo de uma ida, para ler ───────────────────────────
+function ForaResumo({ h, verFoto }: { h: any; verFoto: (u: string) => void }) {
+  const voltou = h.status === 'back'
+  const Tira = ({ fotos }: { fotos: any[] }) => fotos.length === 0 ? null : (
+    <div className="fora-tira">
+      {fotos.map((f: any) => (
+        <button type="button" key={f.id} onClick={() => f.url && verFoto(f.url)} aria-label={`Ver a fotografia: ${FORA_NOME_ZONA[f.zone] || f.zone}`}>
+          {f.url ? <img src={f.url} alt={FORA_NOME_ZONA[f.zone] || f.zone} loading="lazy" /> : <i className="ti ti-photo-off" aria-hidden="true"></i>}
+          <span>{FORA_NOME_ZONA[f.zone] || f.zone}</span>
+        </button>
+      ))}
+    </div>
+  )
+  const vao = (h.out.items || []).filter((i: any) => i.with).map((i: any) => i.label)
+  const kmFora = voltou && h.out.km != null && h.back.km != null ? h.back.km - h.out.km : null
+  return (
+    <div className="fora-resumo">
+      <h4>O que foi pedido</h4>
+      <ul className="fora-pedido">
+        {(h.tasks || []).map((t: any) => (
+          <li key={t.id}>
+            <span>{t.label}{t.resultNote ? <small> — {t.resultNote}</small> : null}</span>
+            {t.result && <em className={`fora-r r-${t.result}`}>{FORA_RES.find(r => r[0] === t.result)?.[1]}</em>}
+          </li>
+        ))}
+      </ul>
+      {h.workNote && <p className="fora-ref">Instruções: {h.workNote}</p>}
+
+      <h4>Como foi deixado</h4>
+      <dl className="fora-dl">
+        <div><dt>Quando</dt><dd>{h.out.at ? dataHoraPt(h.out.at) : '—'}{h.out.by ? `, por ${h.out.by}` : ''}</dd></div>
+        <div><dt>Quilómetros</dt><dd>{h.out.km != null ? kmPt(h.out.km) : '—'}</dd></div>
+        <div><dt>Combustível</dt><dd>{combPct(h.out.fuel)}</dd></div>
+        <div><dt>Luzes de avaria</dt><dd>{h.out.warnings == null ? '—' : h.out.warnings ? `Sim: ${h.out.warningsNote || 'sem descrição'}` : 'Não'}</dd></div>
+        <div><dt>Foi com o carro</dt><dd>{vao.length ? vao.join(', ') : 'Nada'}{h.out.itemsNote ? ` (${h.out.itemsNote})` : ''}</dd></div>
+        <div><dt>Danos que já tinha</dt><dd>{h.out.damageNote || 'Nenhum registado'}</dd></div>
+        <div><dt>Recebido por</dt><dd>{h.out.receiver || '—'}{h.out.signed ? ' (assinou)' : ''}</dd></div>
+        {h.out.note && <div><dt>Observações</dt><dd>{h.out.note}</dd></div>}
+      </dl>
+      {h.out.signatureUrl && <img className="fora-assinatura" src={h.out.signatureUrl} alt={`Assinatura de ${h.out.receiver || 'quem recebeu'}`} />}
+      <Tira fotos={h.out.photos || []} />
+
+      {voltou && (
+        <>
+          <h4>Como voltou</h4>
+          <dl className="fora-dl">
+            <div><dt>Quando</dt><dd>{h.back.at ? dataHoraPt(h.back.at) : '—'}{h.back.by ? `, por ${h.back.by}` : ''}</dd></div>
+            <div><dt>Quilómetros</dt><dd>{h.back.km != null ? kmPt(h.back.km) : '—'}{kmFora != null ? ` (fez ${kmPt(kmFora)} lá fora)` : ''}</dd></div>
+            <div><dt>Combustível</dt><dd>{combPct(h.back.fuel)}{h.out.fuel != null ? ` (à entrega: ${combPct(h.out.fuel)})` : ''}</dd></div>
+            <div><dt>Luzes de avaria</dt><dd>{h.back.warnings == null ? '—' : h.back.warnings ? `Sim: ${h.back.warningsNote || 'sem descrição'}` : 'Não'}</dd></div>
+            {(h.back.items || []).length > 0 && <div><dt>Conferido</dt><dd>{(h.back.items || []).map((i: any) => `${i.label}: ${i.ok ? 'está' : 'FALTA'}`).join(' · ')}</dd></div>}
+            <div><dt>Danos novos</dt><dd>{h.back.newDamage == null ? '—' : h.back.newDamage ? `Sim: ${h.back.damageNote || 'sem descrição'}` : 'Não'}</dd></div>
+            {h.back.giver && <div><dt>Entregue por</dt><dd>{h.back.giver}{h.back.signed ? ' (assinou)' : ''}</dd></div>}
+            {h.back.note && <div><dt>Observações</dt><dd>{h.back.note}</dd></div>}
+          </dl>
+          {h.back.signatureUrl && <img className="fora-assinatura" src={h.back.signatureUrl} alt={`Assinatura de ${h.back.giver || 'quem entregou'}`} />}
+          <Tira fotos={h.back.photos || []} />
+        </>
+      )}
+    </div>
+  )
+}
+
+// ── O bloco «Fora da oficina», no separador Trabalho do carro ─
+function ForaDaOficina({ joId, dados, recarregar, aoMudar, say, verFoto, modo, setModo }: {
+  joId: string; dados: any; recarregar: () => Promise<any>; aoMudar: () => void; say: (k: 'err' | 'ok', t: string) => void
+  verFoto: (u: string) => void; modo: string | null; setModo: (m: string | null) => void
+}) {
+  const [ask, setAsk] = useState<any>(null)
+  const [novo, setNovo] = useState<ForaForn>({ id: '', outro: false, nome: '' })
+  const [busy, setBusy] = useState(false)
+  const [aberta, setAberta] = useState<string | null>(null)
+  // Um formulário só abre com o que está no servidor NESTE momento: espera-se pelo que ainda ia a caminho e lê-se de novo.
+  const [pronto, setPronto] = useState(false)
+  const querForm = modo === 'entrega' || modo === 'levantar'
+  useEffect(() => {
+    setPronto(false)
+    if (!querForm) return
+    let vivo = true
+    ;(async () => { while (foraEmCurso.size) await Promise.allSettled([...foraEmCurso]); await recarregar(); if (vivo) setPronto(true) })()
+    return () => { vivo = false }
+  }, [modo])
+  if (!dados) return null
+  const hs: any[] = dados.handovers || []
+  const rasc = hs.find(h => h.status === 'draft'), fora = hs.find(h => h.status === 'out'), passadas = hs.filter(h => h.status === 'back')
+  const pode = !!dados.canManage, forns: any[] = dados.suppliers || []
+  const livre = !rasc && !fora
+  if (!hs.length && !(pode && dados.carOpen)) return null       // nada para mostrar a quem não gere o carro
+
+  const comecar = async () => {
+    setBusy(true)
+    try {
+      await api('/api/v1/handovers', { method: 'POST', body: JSON.stringify(novo.id ? { jobOrderId: joId, supplierId: novo.id } : { jobOrderId: joId, providerName: novo.nome.trim() }) })
+      await recarregar(); setNovo({ id: '', outro: false, nome: '' }); setModo('entrega')
+    } catch (e: any) { say('err', foraErro(e, 'Não foi possível começar a entrega.')); await recarregar(); setModo(null) }
+    finally { setBusy(false) }
+  }
+  const desistir = (h: any, parar?: () => void) => setAsk({
+    text: `Desistir da entrega a ${h.providerName}?`, detail: 'Apaga o que foi preenchido e as fotografias desta entrega. O carro continua na oficina.', yes: 'Desistir', danger: true,
+    run: async () => {
+      parar?.()
+      try { await api(`/api/v1/handovers/${h.id}`, { method: 'DELETE' }); setModo(null); await recarregar() }
+      catch (e: any) { say('err', foraErro(e, 'Não foi possível apagar a entrega.')) }
+    },
+  })
+  const apagar = (h: any) => setAsk({
+    text: `Apagar o registo da ida a ${h.providerName}?`, detail: 'Apaga o registo e as fotografias, da entrega e do levantamento. Não dá para desfazer.', yes: 'Apagar', danger: true,
+    run: async () => {
+      try { await api(`/api/v1/handovers/${h.id}`, { method: 'DELETE' }); setAberta(null); await recarregar(); aoMudar(); say('ok', 'Registo apagado.') }
+      catch (e: any) { say('err', foraErro(e, 'Não foi possível apagar.')) }
+    },
+  })
+  const visto = async (h: any) => {
+    try { await api(`/api/v1/handovers/${h.id}/seen`, { method: 'POST', body: '{}' }); await recarregar(); say('ok', 'Dado por visto.') }
+    catch (e: any) { say('err', foraErro(e, 'Não foi possível marcar como visto.')) }
+  }
+
+  return (
+    <div className="fora" id="fora-bloco">
+      <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
+      <h2 className="sec-title" style={{ marginTop: 22 }}>Fora da oficina</h2>
+
+      {fora && modo !== 'levantar' && (
+        <div className="fora-cartao la">
+          <div className="fora-cartao-top">
+            <i className="ti ti-building-store" aria-hidden="true"></i>
+            <div><strong>Está em {fora.providerName}</strong><span>Deixado a {diaPt(fora.out.at)} · {foraHa(foraDias(fora.out.at))}{fora.out.by ? ` · por ${fora.out.by}` : ''}</span></div>
+          </div>
+          <div className="fora-acts">
+            {pode && <button type="button" className="btn-primary" onClick={() => setModo('levantar')}>Registar o levantamento</button>}
+            <button type="button" className="btn-ghost btn-sm" aria-expanded={aberta === fora.id} onClick={() => setAberta(aberta === fora.id ? null : fora.id)}>{aberta === fora.id ? 'Esconder' : 'Ver como foi deixado'}</button>
+          </div>
+          {aberta === fora.id && <ForaResumo h={fora} verFoto={verFoto} />}
+          {aberta === fora.id && dados.canDelete && <button type="button" className="btn-ghost btn-sm danger fora-apagar" onClick={() => apagar(fora)}><i className="ti ti-trash" aria-hidden="true"></i> Apagar este registo</button>}
+        </div>
+      )}
+      {querForm && !pronto && pode && <p className="hint fora-a-abrir" role="status">A abrir…</p>}
+      {fora && modo === 'levantar' && pode && pronto && (
+        <ForaLevantar key={fora.id} h={fora} say={say} verFoto={verFoto} onFechar={async () => { await recarregar(); setModo(null) }}
+          onFim={async (r: any) => {
+            await recarregar(); aoMudar(); setModo(null); setAberta(fora.id)
+            if (r?.result === 'problems') say('err', `Carro levantado, mas com problemas: ${(r.reasons || []).join('; ')}. Fica assinalado para o dono.`)
+            else say('ok', 'Carro levantado. Bate tudo com o que foi deixado.')
+          }} />
+      )}
+
+      {rasc && modo !== 'entrega' && (
+        <div className="fora-cartao rasc">
+          <div className="fora-cartao-top">
+            <i className="ti ti-pencil" aria-hidden="true"></i>
+            <div><strong>Entrega a {rasc.providerName} por concluir</strong><span>Começada a {diaPt(rasc.createdAt)}. O carro só conta como estando no fornecedor depois de concluída.</span></div>
+          </div>
+          {pode && (
+            <div className="fora-acts">
+              <button type="button" className="btn-primary" onClick={() => setModo('entrega')}>Continuar</button>
+              <button type="button" className="btn-ghost btn-sm danger" onClick={() => desistir(rasc)}>Desistir</button>
+            </div>
+          )}
+        </div>
+      )}
+      {rasc && modo === 'entrega' && pode && pronto && (
+        <ForaEntrega key={rasc.id} h={rasc} dados={dados} say={say} verFoto={verFoto} onFechar={async () => { await recarregar(); setModo(null) }}
+          onDesistir={(parar) => desistir(rasc, parar)}
+          onFim={async (nome: string) => { await recarregar(); aoMudar(); setModo(null); say('ok', `Entrega registada. O carro fica em ${nome}.`) }} />
+      )}
+
+      {livre && modo !== 'novo' && pode && dados.carOpen && (
+        <>
+          {passadas.length === 0 && <p className="hint" style={{ marginTop: 0 }}>Quando o carro for para outra oficina (rectificação, alinhamento, pintura…), regista aqui como vai. Ao levantá-lo, confere-se o trabalho e o estado em que volta.</p>}
+          <button type="button" className="btn-ghost fora-novo" onClick={() => setModo('novo')}><i className="ti ti-building-store" aria-hidden="true"></i> Deixar o carro num fornecedor</button>
+        </>
+      )}
+      {livre && modo === 'novo' && pode && (
+        <div className="fora-form fora-escolha">
+          <label className="fl" htmlFor="fora-n-forn">Em que fornecedor fica o carro?</label>
+          <ForaFornecedor forns={forns} valor={novo} onChange={setNovo} base="fora-n" />
+          <p className="fora-ref">{forns.length ? 'A lista é a de Definições → Fornecedores.' : 'Ainda não há fornecedores na lista da oficina (Definições → Fornecedores): escreve o nome.'}</p>
+          <div className="wf-nav">
+            <button type="button" className="btn-ghost" onClick={() => setModo(null)}>Cancelar</button>
+            <button type="button" className="btn-primary" disabled={busy || !(novo.id || novo.nome.trim())} onClick={comecar}>{busy ? 'A começar…' : 'Começar a entrega'}</button>
+          </div>
+        </div>
+      )}
+
+      {passadas.length > 0 && (
+        <div className="fora-passadas">
+          {passadas.map(h => {
+            const mal = h.back.result === 'problems', porque = mal ? foraPorque(h) : []
+            return (
+              <div key={h.id} className={`fora-hist ${mal ? 'mal' : ''}`}>
+                <button type="button" className="fora-hist-top" aria-expanded={aberta === h.id} onClick={() => setAberta(aberta === h.id ? null : h.id)}>
+                  <span className="fora-hist-id"><strong>{h.providerName}</strong><span>{diaPt(h.out.at) === diaPt(h.back.at) ? diaPt(h.out.at) : `${diaPt(h.out.at)} a ${diaPt(h.back.at)}`}</span></span>
+                  <span className={`pill ${mal ? 'fora-mal' : 'fora-bem'}`}>{mal ? 'Com problemas' : 'Tudo em ordem'}</span>
+                </button>
+                {mal && <p className="fora-porque">{porque.length ? porque.join('; ') : 'Assinalado por quem levantou'}.{h.seenAt ? ' Visto pelo dono.' : ''}</p>}
+                {aberta === h.id && (
+                  <>
+                    <ForaResumo h={h} verFoto={verFoto} />
+                    <div className="fora-acts">
+                      {mal && !h.seenAt && dados.canSee && <button type="button" className="btn-primary btn-sm" onClick={() => visto(h)}>Dar por visto</button>}
+                      {dados.canDelete && <button type="button" className="btn-ghost btn-sm danger fora-apagar" onClick={() => apagar(h)}><i className="ti ti-trash" aria-hidden="true"></i> Apagar este registo</button>}
+                    </div>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// A lista do que se confere ao deixar um carro num fornecedor — em Definições → Fornecedores (quem gere a oficina).
+function ForaListaConferir({ say }: { say: (k: 'err' | 'ok', t: string) => void }) {
+  const [d, setD] = useState<any>(null)
+  const [texto, setTexto] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ler = (r: any) => { setD(r); setTexto((r.items || []).join('\n')) }
+  useEffect(() => { api('/api/v1/handover-config').then(ler).catch(() => setD(null)) }, [])
+  if (!d) return null                                                    // servidor de antes do v129: não há o que mostrar
+  const linhas = texto.split('\n').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean)
+  const igual = JSON.stringify(linhas) === JSON.stringify(d.items || [])
+  const longa = linhas.find(l => l.length > 60)
+  const guardar = async (items: string[]) => {
+    setBusy(true)
+    try { ler(await api('/api/v1/handover-config', { method: 'PUT', body: JSON.stringify({ items }) })); say('ok', items.length ? 'Lista guardada.' : 'Lista de origem reposta.') }
+    catch (e: any) { say('err', foraErro(e, 'Não foi possível guardar a lista.')) }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="fora-conf">
+      <h2 className="sec-title" style={{ marginTop: 26 }}>Quando um carro fica num fornecedor</h2>
+      <label className="fl" htmlFor="fora-conf-l">O que se confere que vai com o carro: uma coisa por linha</label>
+      <textarea id="fora-conf-l" rows={Math.min(14, Math.max(6, linhas.length + 1))} value={texto} onChange={e => setTexto(e.target.value)} />
+      <p className="hint" style={{ marginTop: 6 }}>{longa ? `Esta linha é comprida demais (60 letras no máximo): «${longa.slice(0, 40)}…»` : linhas.length > 30 ? 'A lista leva até 30 linhas.' : d.custom ? 'É a lista desta oficina. Aparece a quem deixa um carro num fornecedor, para marcar o que vai com ele.' : 'É a lista de origem. Muda-a para o que a tua oficina costuma conferir.'}</p>
+      <div className="wf-nav">
+        <button type="button" className="btn-ghost" disabled={busy || !d.custom} onClick={() => guardar([])}>Repor a lista de origem</button>
+        <button type="button" className="btn-primary" disabled={busy || igual || !!longa || linhas.length > 30 || linhas.length === 0} onClick={() => guardar(linhas)}>Guardar</button>
+      </div>
+    </div>
+  )
+}
+
 // ── STOCK (v127; loja online e fotografias: v128) ────────────
 // Artigos, quantidades e peças no carro. Pedido do dono (7 Dez 2026): o mesmo stock para a oficina e para a loja online;
 // o gerente regista cada peça que tira e para que carro. A quantidade nunca se escreve: sai dos movimentos.
