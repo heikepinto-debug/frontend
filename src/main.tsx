@@ -8131,6 +8131,24 @@ function SaudeAno({ onContas }: { onContas?: () => void }) {
             <p className="hint">Conta o dinheiro que entrou e saiu em cada mês, sem IVA: são os números das Contas do mês, somados.{T.mesesAntes > 0 && ' Os meses marcados «registo anterior» são os totais que juntaste de antes da app.'}{onContas && <> <button type="button" className="ct-ir-extractos sa-ir" onClick={onContas}>Ver as Contas do mês</button></>}</p>
           </section>
 
+          {/* (v130) Ticket médio do ano: quanto deixou, em média, cada carro entregue. Um servidor de antes do v130 não o manda: o bloco não aparece. */}
+          {T.ticket !== undefined && (() => {
+            const p1 = ms.find((x: any) => x.temDados || x.carros > 0), lista = p1 ? ms.filter((x: any) => x.month >= p1.month) : []
+            return (
+              <section className="ct-res tk sa-tk">
+                <h2 className="sec-title">Ticket médio de {ano}</h2>
+                <strong className="tk-num">{T.ticket != null ? fmtMT(T.ticket) : '—'}</strong>
+                <p className="pf-sub">
+                  {T.ticket != null
+                    ? <>É quanto deixou, em média, cada carro entregue em {ano}, sem IVA: {fmtMT(T.facturadoCarros)} de trabalho em {T.carros === 1 ? '1 carro' : `${T.carros} carros`}.</>
+                    : `Em ${ano} ainda não saiu nenhum carro com valor.`}
+                </p>
+                {lista.some((t: any) => t.ticket != null) && <TicketMeses meses={lista} este={ultimo?.aCorrer ? ultimo.month : undefined} rotulo={`Ticket médio de cada mês de ${ano}`} />}
+                <p className="hint">O trabalho dos carros entregues a dividir pelos carros entregues com valor. O do ano é o de todos os carros do ano juntos, não a média dos meses.</p>
+              </section>
+            )
+          })()}
+
           {ano === d.thisYear && (
             <section className="ct-res sa-pend">
               <h2 className="sec-title">O que está por acertar, hoje</h2>
@@ -8564,6 +8582,142 @@ function FixosMes({ d, mes, hoje, onChanged, say, onLancarAnual, onSalarios }: {
   )
 }
 
+// ── EXPORTAR O MÊS (v130, só o dono) ─────────────────────────
+// O resumo das Contas do mês para fora da aplicação: em PDF, para imprimir e arquivar (é o servidor que o faz),
+// ou em Excel, para trabalhar os números (as folhas chegam do servidor já arrumadas e escrevem-se aqui).
+// Os números são os do ecrã: saem da mesma conta. A aplicação não guarda cópia do que se exporta.
+const b64ParaBlob = (b64: string, mime: string): Blob => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: mime }) }
+// o relógio de quem exporta, para o relatório dizer quando foi tirado (o servidor não sabe o fuso da oficina)
+const agoraLocal = (): string => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` }
+
+// Cada folha traz o título, as colunas (com o tipo de cada uma) e as linhas. Os valores vão como números e as datas
+// como datas, para se poderem somar e ordenar no Excel.
+async function excelDoRelatorio(rel: any): Promise<Blob> {
+  const M: any = await import('xlsx'); const XLSX = M.utils ? M : M.default
+  const wb = XLSX.utils.book_new()
+  // dia do calendário → número de série do Excel (sem passar por fusos horários)
+  const serie = (d: string) => Math.round((Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86400000)
+  const cel = (v: any, tipo: string): any => {
+    if (v == null || v === '') return null
+    if (typeof v === 'number') return tipo === 'pct' ? { t: 'n', v: Number((v / 100).toFixed(5)), z: '0.0%' } : { t: 'n', v, z: tipo === 'int' ? '0' : '#,##0.00' }
+    if (tipo === 'data' && /^\d{4}-\d{2}-\d{2}/.test(String(v))) return { t: 'n', v: serie(String(v)), z: 'dd/mm/yyyy' }
+    return { t: 's', v: String(v) }
+  }
+  for (const f of rel.folhas || []) {
+    const ws: any = {}; let r = 0
+    const poe = (c: number, x: any) => { if (x) ws[XLSX.utils.encode_cell({ r, c })] = x }
+    poe(0, { t: 's', v: `${f.titulo} — ${rel.meta.workshop.name}` }); r++
+    poe(0, { t: 's', v: `Tirado a ${rel.meta.at} por ${rel.meta.by}. ${rel.meta.aviso}` }); r += 2
+    f.cols.forEach((c: any, i: number) => poe(i, { t: 's', v: c.t })); r++
+    for (const linha of f.rows || []) { (linha || []).forEach((v: any, i: number) => poe(i, cel(v, f.cols[i]?.tipo || 'texto'))); r++ }
+    if (f.total) { f.total.forEach((v: any, i: number) => poe(i, cel(v, f.cols[i]?.tipo || 'texto'))); r++ }
+    if (f.notas?.length) { r++; for (const n of f.notas) { poe(0, { t: 's', v: n }); r++ } }
+    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, r - 1), c: Math.max(0, f.cols.length - 1) } })
+    ws['!cols'] = f.cols.map((c: any) => ({ wch: c.x || 14 }))
+    XLSX.utils.book_append_sheet(wb, ws, String(f.nome).slice(0, 31))
+  }
+  const bytes = XLSX.write(wb, { bookType: 'xlsx', type: 'array', compression: true })
+  return new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+}
+
+// (v130) O ticket médio mês a mês: o mês, uma barra à escala do maior, o valor e os carros que o fizeram.
+// Serve as Contas do mês (os seis meses) e a Saúde da empresa (os meses do ano).
+function TicketMeses({ meses, este, rotulo }: { meses: { month: string; ticket: number | null; carros: number }[]; este?: string; rotulo: string }) {
+  const maior = Math.max(1, ...meses.map(t => t.ticket || 0))
+  return (
+    <div className="tk-meses" role="table" aria-label={rotulo}>
+      {meses.map(t => (
+        <div key={t.month} role="row" className={t.month === este ? 'este' : ''}>
+          <span role="rowheader" className="tk-m">{mesNome(t.month).split(' ')[0].slice(0, 3)}</span>
+          <span role="presentation" className="tk-barra">{t.ticket != null && <i style={{ width: `${Math.max(3, t.ticket / maior * 100)}%` }} />}</span>
+          <span role="cell" className="tk-v">{t.ticket != null ? fmtMT(t.ticket) : '—'}</span>
+          <span role="cell" className="tk-n">{t.carros ? (t.carros === 1 ? '1 carro' : `${t.carros} carros`) : ''}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ExportarMes({ mes, d, hoje, onClose }: { mes: string; d: any; hoje: string; onClose: () => void }) {
+  const [listas, setListas] = useState(true)
+  const [aFazer, setAFazer] = useState<'pdf' | 'excel' | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [fich, setFich] = useState<{ nome: string; url: string; file: File; tipo: 'pdf' | 'excel'; paginas?: number } | null>(null)
+  const urlRef = useRef<string | null>(null), prontoRef = useRef<HTMLDivElement>(null)
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }, [])
+  // o ficheiro pronto aparece no fim da janela: num ecrã pequeno, leva-se a vista até ele
+  useEffect(() => { if (fich) prontoRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [fich])
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
+  const pronto = (blob: Blob, nome: string, tipo: 'pdf' | 'excel', paginas?: number) => {
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    const url = URL.createObjectURL(blob); urlRef.current = url
+    setFich({ nome, url, file: new File([blob], nome, { type: blob.type }), tipo, paginas })
+  }
+  const fazer = async (tipo: 'pdf' | 'excel') => {
+    if (aFazer) return
+    setAFazer(tipo); setErro(null); setFich(null)
+    try {
+      const r = await api(`/api/v1/ledger/month/report?month=${mes}&format=${tipo}${tipo === 'pdf' && !listas ? '&lists=0' : ''}&at=${agoraLocal()}`)
+      if (tipo === 'pdf') pronto(b64ParaBlob(r.base64, 'application/pdf'), r.filename, 'pdf', r.pages)
+      else {
+        // os números já chegaram; o que pode falhar aqui é o próprio browser a escrever o ficheiro (a parte da aplicação
+        // que escreve Excel carrega-se só nesta altura: se a aplicação aberta for de antes de uma actualização, não a encontra)
+        let folha: Blob
+        try { folha = await excelDoRelatorio(r) }
+        catch { throw Object.assign(new Error('Não foi possível escrever o Excel neste aparelho. Fecha a aplicação, volta a abrir e tenta outra vez; o PDF não depende disto.'), { status: -1 }) }
+        pronto(folha, `${r.meta.fileBase}.xlsx`, 'excel')
+      }
+    } catch (e: any) {
+      setErro(e?.status === 404 ? 'O servidor ainda não foi actualizado para este pacote. O relatório fica disponível quando for.'
+        : e?.status ? (e.message || 'Não foi possível fazer o relatório.')
+        : 'Não foi possível fazer o relatório. Parece não haver ligação à internet: tenta outra vez.')
+    } finally { setAFazer(null) }
+  }
+  const podePartilhar = (() => { try { return !!fich && !!(navigator as any).canShare && (navigator as any).canShare({ files: [fich.file] }) } catch { return false } })()
+  const partilhar = async () => { try { await (navigator as any).share({ files: [fich!.file], title: fich!.nome }) } catch { /* fechou sem partilhar */ } }
+  const nome = mesNome(mes), n = (d.entries || []).length
+  const avisos = [
+    mes >= hoje.slice(0, 7) ? `${nome.split(' ')[0]} ainda está a correr: os números mudam até ao fim do mês.` : null,
+    d.porConfirmar > 0 ? `${d.porConfirmar === 1 ? 'Há 1 lançamento' : `Há ${d.porConfirmar} lançamentos`} por confirmar neste mês.` : null,
+  ].filter(Boolean) as string[]
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <div className="modal-card exp-card" role="dialog" aria-modal="true" aria-label={`Exportar ${nome.toLowerCase()}`} onClick={e => e.stopPropagation()}>
+        <div className="modal-title">Exportar {nome.toLowerCase()}</div>
+        <p className="modal-detail">O resumo do mês, com os mesmos números do ecrã. O ficheiro diz o dia e a hora em que foi tirado.</p>
+        {avisos.length > 0 && <div className="exp-avisos" role="note">{avisos.map(a => <p key={a}><i className="ti ti-info-circle" aria-hidden="true"></i>{a}</p>)}<p className="exp-avisos-fim">O relatório sai com este aviso escrito.</p></div>}
+
+        <div className="exp-op">
+          <div className="exp-op-txt"><strong>PDF</strong><span>Para imprimir e arquivar.</span></div>
+          <button type="button" className={`chk exp-listas ${listas ? 'on' : ''}`} aria-pressed={listas} onClick={() => setListas(!listas)}>
+            <span className="chk-box">{listas && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+            <span>Juntar as listas atrás: {n === 1 ? 'o lançamento do mês' : `os ${n} lançamentos do mês`}, os custos fixos e o que está por receber e por pagar</span>
+          </button>
+          <button type="button" className="btn-primary exp-fazer" data-formato="pdf" disabled={!!aFazer} onClick={() => fazer('pdf')}>{aFazer === 'pdf' ? 'A fazer o PDF…' : 'Fazer o PDF'}</button>
+        </div>
+        <div className="exp-op">
+          <div className="exp-op-txt"><strong>Excel</strong><span>Para trabalhar os números ou mandar ao contabilista. Os mesmos valores, com as listas em folhas separadas.</span></div>
+          <button type="button" className="btn-ghost exp-fazer" data-formato="excel" disabled={!!aFazer} onClick={() => fazer('excel')}>{aFazer === 'excel' ? 'A fazer o Excel…' : 'Fazer o Excel'}</button>
+        </div>
+
+        {erro && <div className="banner err exp-erro" role="alert">{erro}</div>}
+        {fich && (
+          <div className="exp-pronto" role="status" ref={prontoRef}>
+            <i className={`ti ${fich.tipo === 'pdf' ? 'ti-file-type-pdf' : 'ti-file-spreadsheet'}`} aria-hidden="true"></i>
+            <div className="exp-pronto-txt"><strong>{fich.nome}</strong><span>{fich.tipo === 'pdf' ? (fich.paginas === 1 ? '1 página' : `${fich.paginas} páginas`) : 'Folha de cálculo'} · pronto</span></div>
+            <div className="exp-pronto-acts">
+              <a className="btn-primary btn-sm" href={fich.url} download={fich.nome}>Descarregar</a>
+              {podePartilhar && <button type="button" className="btn-ghost btn-sm" onClick={partilhar}>Partilhar</button>}
+            </div>
+          </div>
+        )}
+        <p className="hint exp-nota">As listas trazem os salários um a um, como no ecrã: atenção a quem entregas o ficheiro. A aplicação não guarda cópia do que exportas.</p>
+        <div className="rec-nav" style={{ marginTop: 14 }}><button type="button" className="btn-ghost" onClick={onClose}>Fechar</button></div>
+      </div>
+    </div>
+  )
+}
+
 function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista, onExtractos, onSalarios }: { onLancar: () => void; onLancarAnual?: () => void; onEdit: (e: any) => void; onOpenOS: (id: string) => void; onExtractos?: () => void; onSalarios?: () => void
   vista0?: { mes?: string; aba?: string; vista?: string }; onVista?: (v: { mes: string; aba: string; vista: string }) => void }) {
   // O dia de hoje no relógio de quem vê (não em UTC): o mês muda à meia-noite da oficina.
@@ -8580,6 +8734,7 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
   const [varios, setVarios] = useState<{ ids: Set<string>; date: string; method: string } | null>(null)   // marcar vários «a pagar» como pagos de uma vez
   const [ask, setAsk] = useState<any>(null)
   const [busy, setBusy] = useState(false)
+  const [exportar, setExportar] = useState(false)     // (v130) a janela de exportar o mês está aberta
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string; acao?: { rotulo: string; fazer: () => void } } | null>(null)
   // Escolher vários lançamentos para os confirmar ou mudar de data de uma vez. null = não se está a escolher.
   const [sel, setSel] = useState<Set<string> | null>(null)
@@ -8742,11 +8897,18 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
         <button className="btn-primary btn-sm" onClick={onLancar}><i className="ti ti-plus" aria-hidden="true"></i> Lançar</button>
       </div>
 
-      <div className="g-mes">
-        <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, -1))} aria-label="Mês anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
-        <span>{mesNome(mes)}</span>
-        <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, 1))} disabled={mes >= hoje.slice(0, 7)} aria-label="Mês seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+      <div className="ct-mes-linha">
+        <div className="g-mes">
+          <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, -1))} aria-label="Mês anterior"><i className="ti ti-chevron-left" aria-hidden="true"></i></button>
+          <span>{mesNome(mes)}</span>
+          <button className="btn-ghost btn-sm" onClick={() => setMes(mesSomar(mes, 1))} disabled={mes >= hoje.slice(0, 7)} aria-label="Mês seguinte"><i className="ti ti-chevron-right" aria-hidden="true"></i></button>
+        </div>
+        {/* (v130) o resumo deste mês em PDF (para imprimir e arquivar) ou em Excel */}
+        <button className="btn-ghost ct-exportar" disabled={!d || (!!d.month && d.month !== mes)} onClick={() => setExportar(true)} aria-label={`Exportar ${mesNome(mes).toLowerCase()}: PDF ou Excel`} title="Exportar este mês: PDF ou Excel">
+          <i className="ti ti-file-export" aria-hidden="true"></i><span>Exportar</span>
+        </button>
       </div>
+      {exportar && d && (!d.month || d.month === mes) && <ExportarMes mes={mes} d={d} hoje={hoje} onClose={() => setExportar(false)} />}
 
       {msg && <Banner msg={msg} onClose={() => setMsg(null)} />}
       {erro && <div className="banner err" style={{ marginBottom: 12 }}>{erro}</div>}
@@ -8833,6 +8995,35 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                   <small className={emAtraso > 0 ? 'alerta' : ''}>{emAtraso > 0 && <i className="ti ti-alert-triangle" aria-hidden="true"></i>}{emAtraso > 0 ? (emAtraso === 1 ? '1 em atraso' : `${emAtraso} em atraso`) : d.aPagar.entries.length ? 'nada em atraso' : 'a oficina não deve nada'}</small>
                 </button>
               </div>
+
+              {/* (v130) Ticket médio: quanto deixa, em média, cada carro entregue. Um servidor de antes do v130 não o manda: o bloco não aparece. */}
+              {R.ticketMedio !== undefined && (() => {
+                const tr: any[] = d.trend || [], ant = tr.length >= 2 ? tr[tr.length - 2] : null
+                const sobe = R.ticketMedio != null && ant?.ticket > 0 ? Math.round((R.ticketMedio - ant.ticket) / ant.ticket * 100) : null
+                const nC = (n: number) => (n === 1 ? '1 carro' : `${n} carros`)
+                return (
+                  <section className="ct-res tk">
+                    <div className="pf-heroi-cab">
+                      <h2 className="sec-title">Ticket médio</h2>
+                      {sobe != null && (
+                        <span className={`pf-delta ${sobe >= 0 ? 'sobe' : 'desce'}`}>
+                          <i className={`ti ${sobe >= 0 ? 'ti-trending-up' : 'ti-trending-down'}`} aria-hidden="true"></i>
+                          {sobe >= 0 ? '+' : '−'}{Math.abs(sobe)}% face a {mesNome(ant.month).split(' ')[0].toLowerCase()}
+                        </span>
+                      )}
+                    </div>
+                    <strong className="tk-num">{R.ticketMedio != null ? fmtMT(R.ticketMedio) : '—'}</strong>
+                    <p className="pf-sub">
+                      {R.ticketMedio != null
+                        ? <>É quanto deixou, em média, cada carro entregue neste mês{temIva ? ', sem IVA' : ''}: {fmtMT(R.facturadoCarrosSemIva)} de trabalho em {nC(R.carrosFacturados)}.</>
+                        : R.carrosSemValor > 0 ? 'Neste mês só saíram carros sem valor: não há ticket médio.' : 'Neste mês ainda não saiu nenhum carro com valor.'}
+                      {R.ticketMedio != null && R.carrosSemValor > 0 && <> {R.carrosSemValor === 1 ? '1 carro saiu sem valor' : `${R.carrosSemValor} carros saíram sem valor`} (uma garantia, por exemplo) e não {R.carrosSemValor === 1 ? 'entra' : 'entram'} na média.</>}
+                    </p>
+                    {tr.some(t => t.ticket != null) && <TicketMeses meses={tr} este={mes} rotulo="Ticket médio dos últimos seis meses" />}
+                    <p className="hint">O trabalho dos carros entregues no mês a dividir pelos carros entregues com valor. Conta pelo orçamento de cada carro, pago ou ainda por receber.</p>
+                  </section>
+                )
+              })()}
 
               {S.fixosMes > 0 && (
                 <section className="pf-saude">

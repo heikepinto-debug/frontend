@@ -3225,3 +3225,50 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
   .fora-r.r-not_done { background: rgba(180,35,24,.24); color: #F8A9A2; }
   .fora-solta-x i { background: #F4F4F5; color: #161618; }
 }
+
+/* ── v130: exportar o mês (PDF e Excel) e o ticket médio ── */
+.ct-mes-linha { display: flex; align-items: stretch; gap: 8px; margin-bottom: 12px; }
+.ct-mes-linha .g-mes { flex: 1; min-width: 0; margin-bottom: 0; }
+.ct-exportar { flex-shrink: 0; min-height: 44px; padding: 0 14px; gap: 7px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--s1); font-size: 14px; font-weight: 600; }
+.ct-exportar i { font-size: 18px; }
+@media (max-width: 379px) { .ct-exportar { padding: 0 13px; } .ct-exportar span { display: none; } }
+.exp-card { max-width: 460px; max-height: calc(100dvh - 40px); overflow-y: auto; }
+.exp-avisos { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: #FBEBD3; color: #8A4B08; font-size: 13px; line-height: 1.45; }
+.exp-avisos p { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 4px; }
+.exp-avisos p i { flex-shrink: 0; margin-top: 2px; font-size: 15px; }
+.exp-avisos .exp-avisos-fim { margin: 6px 0 0; padding-left: 22px; font-size: 12.5px; opacity: .9; }
+.exp-op { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--s1); }
+.exp-op-txt strong { display: block; font-size: 15px; font-weight: 600; }
+.exp-op-txt span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.exp-listas { width: 100%; margin-top: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; }
+.exp-listas .chk-box { margin-top: 1px; }
+.exp-fazer { width: 100%; min-height: 46px; margin-top: 10px; justify-content: center; }
+.exp-op .btn-ghost.exp-fazer { border: 1px solid var(--line-2); background: var(--s2); font-weight: 600; }
+.exp-erro { margin-top: 12px; }
+.exp-pronto { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: 12px; padding: 12px 14px; border: 1px solid var(--ok-line); border-radius: 14px; background: var(--ok-bg); }
+.exp-pronto > i { flex-shrink: 0; font-size: 26px; color: var(--ok); }
+.exp-pronto-txt { flex: 1 1 150px; min-width: 0; }
+.exp-pronto-txt strong { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.exp-pronto-txt span { display: block; font-size: 12.5px; color: var(--ink-2); }
+.exp-pronto-acts { display: flex; gap: 8px; }
+.exp-pronto-acts .btn-sm { min-height: 42px; padding: 0 16px; text-decoration: none; }
+.exp-pronto-acts .btn-ghost { border: 1px solid var(--line-2); background: var(--s2); }
+.exp-nota { margin: 12px 0 0; }
+.exp-card .rec-nav .btn-ghost { min-height: 44px; }
+/* Ticket médio: o número e, por baixo, os meses um por linha (uma barra fina por mês, o valor escrito). A coluna do valor tem largura mínima para as barras de todas as linhas acabarem no mesmo sítio. */
+.tk { margin-top: 12px; }
+.tk .sec-title { margin: 0; }
+.tk-num { display: block; margin-top: 4px; font-size: clamp(28px, 8.5vw, 36px); font-weight: 650; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.tk-meses { margin-top: 12px; }
+.tk-meses > div { display: grid; grid-template-columns: 34px minmax(40px, 1fr) minmax(98px, auto) 62px; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; color: var(--ink-2); }
+.tk-m { text-transform: capitalize; }
+.tk-barra { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.tk-barra i { display: block; height: 100%; border-radius: 4px; background: var(--viz-mudo); }
+.tk-v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.tk-n { font-size: 12px; white-space: nowrap; }
+.tk-meses > .este { color: var(--ink); font-weight: 600; }
+.tk-meses > .este .tk-barra i { background: var(--viz-1); }
+@media (max-width: 379px) { .tk-meses > div { grid-template-columns: 30px minmax(24px, 1fr) minmax(94px, auto); } .tk-n { display: none; } }
+@media (prefers-color-scheme: dark) {
+  .exp-avisos { background: rgba(146,64,14,.28); color: #FCD34D; }
+}
