@@ -122,6 +122,8 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
   // (v129) carros que estão num fornecedor, e levantamentos em que alguma coisa não bateu (estes só o dono)
   outside:   { um: 'Carro num fornecedor', varios: 'Carros em fornecedores', tom: 'blue', sub: 'Fora da oficina' },
   handover_problems: { um: 'Levantamento com problemas', varios: 'Levantamentos com problemas', tom: 'amber', sub: 'Voltaram de um fornecedor com alguma coisa por resolver' },
+  // (v133) encomendas da loja online por preparar, peças a voltar, e prontas há uma semana ou mais sem ninguém as vir buscar
+  shop_orders: { um: 'Encomenda da loja para tratar', varios: 'Encomendas da loja para tratar', tom: 'blue', sub: 'Por preparar ou a voltar' },
 }
 const nomeCarro = (c: any) => [c.brand, c.model].filter(Boolean).join(' ') || c.plate || 'Carro'
 const MOTIVOS_PARADO = ['À espera de peça', 'À espera do cliente', 'À espera de pagamento', 'Trabalho demorado', 'Outro']
@@ -154,6 +156,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
     if (n.key === 'collect') return um ? onOpenCar(um) : onList('ready')
     if (n.key === 'ledger') return onGo('lancar')
     if (n.key === 'stock') return onGo('stock')
+    if (n.key === 'shop_orders') return onGo('stock-orders')
     if (n.key === 'bookings') return onGo('bookings')
     if (n.key === 'drafts') return onList('draft')
     if (n.key === 'mine') return um ? onOpenCar(um) : onList('working')
@@ -162,6 +165,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
   }
   const sub = (n: any) => {
     const t = NEED_TXT[n.key]
+    if (n.key === 'shop_orders') return [n.toShip ? `${n.toShip} por preparar` : '', n.returning ? `${n.returning} a voltar` : '', n.late ? `${n.late} há ${n.staleDays || 7} dias ou mais` : ''].filter(Boolean).join(' · ') || t?.sub || ''
     const nomes = (n.cars || []).map((c: any) => nomeCarro(c) + (c.provider ? ` (${c.provider})` : '')).join(' · ')
     const mais = n.count > (n.cars || []).length && (n.cars || []).length ? ` e mais ${n.count - n.cars.length}` : ''
     const valor = n.key === 'collect' && n.total ? fmtMT(n.total) : ''
@@ -203,10 +207,11 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso }:
             <div className="need-chips">
               {needs.map(n => (
                 <button key={n.key} className="need-chip" onClick={() => abrir(n)} title={sub(n) || undefined}>
-                  <span className={`need-num t-${n.key === 'outside' && n.late ? 'amber' : NEED_TXT[n.key]?.tom || 'grey'}`}>{n.count}</span>
+                  <span className={`need-num t-${(n.key === 'outside' || n.key === 'shop_orders') && n.late ? 'amber' : NEED_TXT[n.key]?.tom || 'grey'}`}>{n.count}</span>
                   <span className="need-chip-txt">{n.count === 1 ? NEED_TXT[n.key]?.um : NEED_TXT[n.key]?.varios}{n.key === 'collect' && n.total ? <em> · {fmtMT(n.total)}</em> : null}
                     {n.key === 'outside' && n.count === 1 && foraDias(n.cars?.[0]?.since) >= 1 ? <em> · {foraDias(n.cars[0].since) === 1 ? 'desde ontem' : foraHa(foraDias(n.cars[0].since))}</em> : null}
-                    {n.key === 'outside' && n.count > 1 && n.late ? <em> · {n.late} há {data?.stale?.days || 3} dias ou mais</em> : null}</span>
+                    {n.key === 'outside' && n.count > 1 && n.late ? <em> · {n.late} há {data?.stale?.days || 3} dias ou mais</em> : null}
+                    {n.key === 'shop_orders' && n.late ? <em> · {n.late === 1 ? '1 parada' : `${n.late} paradas`} há {n.staleDays || 7} dias ou mais</em> : null}</span>
                 </button>
               ))}
             </div>
@@ -454,6 +459,7 @@ function Shell() {
   const insistir = nParados > 0 && canDo('os:manage') && !canDo('pricing:manage')
   const nagAberto = insistir && !nagVisto && !novidades && !['reception', 'sign', 'complete', 'ppi', 'os'].includes(view)
   const pendLedger = (today?.needs || []).find((n: any) => n.key === 'ledger')?.count || 0
+  const encPorTratar = (today?.needs || []).find((n: any) => n.key === 'shop_orders')?.count || 0      // (v133) encomendas da loja por tratar
   const nav = (v: string, label: string, icon: string, count?: number, badge = false) => ({
     v, label, icon, count, badge,
   })
@@ -466,7 +472,7 @@ function Shell() {
       qcCount > 0 && canDo('qc:approve') && nav('qcqueue', 'Controlo de qualidade', 'ti-shield-check', qcCount, true),
       canDo('reception:create') && nav('bookings', 'Marcações', 'ti-calendar-event', bookingCount || undefined, bookingCount > 0),
       nav('tasks', 'Tarefas', 'ti-checklist'),
-      canDo('stock:read') && nav('stock', 'Stock', 'ti-packages'),
+      canDo('stock:read') && nav('stock', 'Stock', 'ti-packages', encPorTratar || undefined, encPorTratar > 0),
       canDo('reception:read') && nav('ppi-list', 'Inspeções PPI', 'ti-clipboard-list'),
     ] },
     { title: 'Dinheiro', items: [
@@ -498,6 +504,7 @@ function Shell() {
     if (v === 'lancar') { setLedgerEdit(undefined); setLedgerAnual(false); setLedgerBack('home') }
     if (v === 'gestao') contasVista.current = {}
     if (v === 'stock') stockVista.current = {}
+    if (v === 'stock-orders') { stockVista.current = { modo: 'encomendas' }; v = 'stock' }      // (v133) do «Hoje» directo às encomendas da loja
     setView(v as any); setNavOpen(false); window.scrollTo(0, 0)
   }
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
@@ -7138,7 +7145,7 @@ function Extractos() {
                         <span className="ex-lig-t">
                           <strong>{[e.category, e.plate].filter(Boolean).join(' · ') || 'Lançamento'}</strong>
                           <small>{[e.department, l.linked.length > 1 ? fmtMT(Math.abs(e.valor)) : null, e.date !== l.date ? `com data de ${diaCurto(e.date)}` : null,
-                            e.source === 'os' ? 'pagamento do carro' : null, e.hasReceipt ? 'com factura' : 'sem factura',
+                            e.source === 'os' ? 'pagamento do carro' : e.source === 'shop' ? 'encomenda da loja' : null, e.hasReceipt ? 'com factura' : 'sem factura',
                             e.pendingReview ? `lançado por ${e.createdByName || 'equipa'}, ainda fora das contas` : !e.validated ? 'por confirmar' : null].filter(Boolean).join(' · ')}</small>
                         </span>
                         <span className="ex-lig-a">
@@ -7327,6 +7334,36 @@ function Salarios({ onContas }: { onContas?: () => void }) {
 }
 
 // ── A folha do mês ──
+// (v131) COMISSÕES SÓ COM O QUE SOBRA DO MÊS — a conta, linha a linha, por cima da lista das pessoas.
+// A comissão de uma pessoa foi cortada pela regra? (calculada = o que a percentagem dá; valor = o que se paga)
+const salCortada = (p: any) => !!p?.comissao && p.comissao.calculada != null && p.comissao.calculada > p.comissao.valor + 0.004
+const salComSinal = (v: number) => (v < 0 ? '−' : '') + fmtMT(Math.abs(v))
+function SalSobra({ r, mes, fechada, irRegras }: { r: any; mes: string; fechada: boolean; irRegras: () => void }) {
+  const m = mesNome(mes).toLowerCase()
+  const corta = r.cortado > 0.004, nada = corta && !(r.paga > 0.004)
+  const corre = !fechada && mes >= dataLocal().slice(0, 7)      // o mês ainda não acabou: «faltam»; já acabou: «faltaram»
+  return (
+    <section className={`sal-sobra ${corta ? 'corta' : ''}`} aria-label="O que sobra do mês para comissões">
+      <h3>O que sobra do mês para comissões</h3>
+      <dl className="ct-conta pf-conta dc-conta sal-conta">
+        <div><dt>O que a oficina fez em {m}<small>antes de pagar ao pessoal: a linha «antes dos salários» das Contas do mês{r.ajuste > 0.004 ? `, sem ${fmtMT(r.ajuste)} de pessoal que lá estão fora das categorias de pessoal` : ''}</small></dt><dd>{salComSinal(r.antes)}</dd></div>
+        <div className="sal-menos"><dt>O resto desta folha<small>salários, fixos e o que é pago à parte, sem as comissões</small></dt><dd>−{fmtMT(r.resto)}</dd></div>
+        {r.reserva > 0 && <div className="sal-menos"><dt>Reserva da oficina<small>fica guardada antes de se pagarem comissões</small></dt><dd>−{fmtMT(r.reserva)}</dd></div>}
+        <div className="tot"><dt>Sobra para comissões</dt><dd>{salComSinal(r.sobra)}</dd></div>
+      </dl>
+      <p className="sal-sobra-fim">
+        <i className={`ti ${corta ? 'ti-alert-triangle' : 'ti-circle-check'}`} aria-hidden="true"></i>
+        <span>{!corta ? <>Chega: as comissões deste mês (<strong>{fmtMT(r.comissoes)}</strong>) {fechada ? 'pagaram-se' : 'pagam-se'} por inteiro.</>
+          : nada && r.sobra > 0.004 ? <>Não chega para as comissões deste mês (<strong>{fmtMT(r.comissoes)}</strong>): {corre ? 'faltam' : 'faltaram'} {fmtMT(r.comissoes - r.sobra)}. {fechada ? 'Não se pagou nenhuma.' : 'Não se paga nenhuma.'}</>
+          : nada ? <>Não sobra nada: as comissões deste mês (<strong>{fmtMT(r.comissoes)}</strong>) {fechada ? 'não se pagaram' : 'não se pagam'}.{r.sobra < -0.004 ? ` ${corre ? 'Faltam' : 'Faltaram'} ${fmtMT(-r.sobra)} para o mês chegar ${r.reserva > 0 ? 'à reserva' : 'a zero'}.` : ''}</>
+          : <>Não chega para todas: das comissões calculadas (<strong>{fmtMT(r.comissoes)}</strong>) {fechada ? 'pagaram-se' : 'pagam-se'} <strong>{fmtMT(r.paga)}</strong>. Os outros {fmtMT(r.cortado)} não passam para o mês seguinte.</>}</span>
+      </p>
+      <p className="hint">O salário e o que é pago à parte não mexem. {fechada ? 'Ficou como estava quando a folha fechou.' : 'Podes sempre escrever o valor de uma pessoa à mão.'}</p>
+      {!fechada && <button type="button" className="sal-ir sal-sobra-ir" onClick={irRegras}>Mudar a regra</button>}
+    </section>
+  )
+}
+
 function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: () => void; irPara: (a: 'pessoas' | 'regras') => void; onContas?: () => void }) {
   const hoje = dataLocal()
   // até meio do mês, o que se costuma estar a fechar é o mês anterior
@@ -7432,7 +7469,9 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
         {p.faltas.horas > 0 && <div className="sal-menos"><dt>{p.faltas.dias.length === 1 ? '1 falta' : `${p.faltas.dias.length} faltas`}<small>{p.faltas.dias.map((x: string) => diaCurto(x)).join(', ')} · {salHoras(p.faltas.horas)} de {salHoras(p.horasPrevistas)} previstas</small></dt><dd>−{fmtMT(p.faltas.valor)}</dd></div>}
         {p.dados.dias.length > 0 && <div><dt>{p.dados.dias.length === 1 ? '1 dia dado pela oficina' : `${p.dados.dias.length} dias dados pela oficina`}<small>{p.dados.dias.map((x: string) => diaCurto(x)).join(', ')} · não é falta e sai das horas previstas</small></dt><dd>—</dd></div>}
         {def.horas > 0 && <div className={def.aplica ? 'sal-menos' : ''}><dt>Horas em falta: {salHoras(def.horas)}<small>{def.aplica ? `passa a tolerância de ${salNum(def.tolerancia)}% (${salHoras(def.limite)}): descontam todas` : `dentro da tolerância de ${salNum(def.tolerancia)}% (${salHoras(def.limite)}): não desconta`}</small></dt><dd>{def.aplica ? `−${fmtMT(def.valor)}` : fmtMT(0)}</dd></div>}
-        {p.comissao && <div><dt>Comissão<small>{p.comissao.share < 100 ? `${salNum(p.comissao.share)}% da comissão de ${p.comissao.departmentName}: ` : ''}{salNum(p.comissao.percent)}% de {fmtMT(Math.max(0, p.comissao.base))}, {p.comissao.departmentName} antes dos salários</small></dt><dd>+{fmtMT(p.comissao.valor)}</dd></div>}
+        {p.comissao && <div className={salCortada(p) ? 'sal-cortada' : ''}><dt>Comissão<small>{p.comissao.share < 100 ? `${salNum(p.comissao.share)}% da comissão de ${p.comissao.departmentName}: ` : ''}{salNum(p.comissao.percent)}% de {fmtMT(Math.max(0, p.comissao.base))}, {p.comissao.departmentName} antes dos salários</small>
+          {/* (v131) comissões só com o que sobra do mês: quando a sobra não chega, diz-se quanto era e porque é menos */}
+          {salCortada(p) && <small className="sal-cortada-n">Pela percentagem eram {fmtMT(p.comissao.calculada)}. {p.comissao.valor > 0 ? 'O que sobra do mês só chega para esta parte.' : 'O que sobra do mês não chega para a pagar.'}</small>}</dt><dd>+{fmtMT(p.comissao.valor)}</dd></div>}
         {p.extrasRecibo.map((x: any, i: number) => <div key={'f' + i}><dt>{x.name}<small>todos os meses</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
         {p.bonus.map((x: any, i: number) => <div key={'b' + i}><dt>{x.label}<small>bónus</small></dt><dd>+{fmtMT(x.amount)}</dd></div>)}
         {(des.total > 0 || p.adiantado > 0 || (p.conta || []).length > 0) && <div className="sal-sub"><dt>Ganhou no mês</dt><dd>{fmtMT(p.bruto)}</dd></div>}
@@ -7451,7 +7490,7 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
     )
   }
   const resumo = (p: any) => [p.faltas.dias.length ? (p.faltas.dias.length === 1 ? '1 falta' : `${p.faltas.dias.length} faltas`) : null,
-    p.defice.aplica ? `${salHoras(p.defice.horas)} em falta` : null, p.comissao?.valor > 0 ? 'com comissão' : null,
+    p.defice.aplica ? `${salHoras(p.defice.horas)} em falta` : null, salCortada(p) ? (p.comissao.valor > 0 ? 'comissão reduzida' : 'comissão cortada') : p.comissao?.valor > 0 ? 'com comissão' : null,
     p.descontos.aplicado > 0 ? 'com desconto' : null, (p.adiantado > 0 || p.contaAbatido > 0) ? 'abate adiantamento' : null, p.overrideNet != null ? 'valor à mão' : null,
     p.aParte > 0 ? `${fmtMT(p.aParte)} à parte` : null].filter(Boolean).join(' · ')
   const pagamentos = (p: any) => (d.entries || []).filter((e: any) => e.staffId === p.staffId)
@@ -7488,6 +7527,9 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
           {(d.mudou || []).map((m: any, i: number) => (
             <div key={'m' + i} className="sal-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>As contas de {mesNome(mes).toLowerCase()} mudaram depois de a folha fechar: a comissão de {m.departmentName} seria agora {fmtMT(m.agora)}, e na folha está {fmtMT(m.naFolha)}. Para acertar, reabre a folha.</span></div>
           ))}
+          {d.sobraMudou && (
+            <div className="sal-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>As contas de {mesNome(mes).toLowerCase()} mudaram depois de a folha fechar: com o que sobra agora, pagavam-se {fmtMT(d.sobraMudou.agora)} de comissões, e na folha estão {fmtMT(d.sobraMudou.naFolha)}. Para acertar, reabre a folha.</span></div>
+          )}
           {(d.avisos || []).map((a: string, i: number) => (
             <div key={i} className="sal-aviso"><i className="ti ti-info-circle" aria-hidden="true"></i><span>{a}{a.includes('Regras') && <> <button type="button" className="sal-ir" onClick={() => irPara('regras')}>Ir às regras</button></>}{a.includes('Pessoas') && <> <button type="button" className="sal-ir" onClick={() => irPara('pessoas')}>Ir às pessoas</button></>}</span></div>
           ))}
@@ -7495,6 +7537,7 @@ function SalFolha({ say, limpar, irPara, onContas }: { say: SalDizer; limpar: ()
             <div key={f.id} className="sal-aviso sal-fixo"><i className="ti ti-info-circle" aria-hidden="true"></i>
               <span>Nos custos fixos de todos os meses tens «{f.name}» ({fmtMT(f.amount)}). Com a folha a lançar os salários, esse custo fixo fica a contar a dobrar no que há para pagar no mês. <button type="button" className="sal-ir" disabled={busy} onClick={() => desligarFixo(f)}>Desligar esse custo fixo</button></span></div>
           ))}
+          {d.regra?.on && d.regra.comissoes > 0 && <SalSobra r={d.regra} mes={mes} fechada={d.status === 'closed'} irRegras={() => seguro(() => irPara('regras'))} />}
           <div className="pessoa-lista sal-lista">
             {d.people.map((p: any) => {
               const ab = aberta === p.staffId, pg = d.status === 'closed' ? pagamentos(p) : []
@@ -7873,12 +7916,29 @@ function SalRegras({ say }: { say: SalDizer }) {
   const [tol, setTol] = useState('10')
   const [novo, setNovo] = useState({ day: '', name: '' })
   const [busy, setBusy] = useState(false)
+  // (v131) comissões só com o que sobra do mês: o que se está a escrever (um servidor de antes do v131 não manda bonusGate: o cartão não aparece)
+  // (v132) mode: o que acontece quando a sobra não chega — 'all' não se paga nenhuma (de origem), 'upto' paga-se o que houver
+  const [gate, setGate] = useState<{ on: boolean; reserve: string; mode: 'all' | 'upto' } | null>(null)
   const ano = new Date().getFullYear()
   const paraForm = (r: any) => Object.fromEntries(SAL_ORDEM.map(k => [k, r.week[k] ? { on: true, in: r.week[k].in, out: r.week[k].out, hours: salNum(r.week[k].hours) } : { on: false, in: '08:00', out: '17:00', hours: '8' }]))
   const carregar = async (comHorario = true) => {
-    try { const r = await api('/api/v1/payroll/rules'); setD(r); if (comHorario) { setW(paraForm(r.rules)); setTol(salNum(r.rules.deficitTolerance)) } }
+    try { const r = await api('/api/v1/payroll/rules'); setD(r); if (comHorario) { setW(paraForm(r.rules)); setTol(salNum(r.rules.deficitTolerance)); setGate(r.rules.bonusGate ? { on: !!r.rules.bonusGate.on, reserve: r.rules.bonusGate.reserve ? String(r.rules.bonusGate.reserve) : '', mode: r.rules.bonusGate.mode === 'upto' ? 'upto' : 'all' } : null) } }
     catch (e: any) { say('err', e?.message || 'Não foi possível carregar as regras.') }
   }
+  const guardarGate = async () => {
+    if (busy || !gate) return
+    const res = gate.reserve.trim() === '' ? 0 : parseFloat(gate.reserve)
+    if (!(res >= 0)) { say('err', 'Escreve a reserva em meticais (ou deixa vazio, se não quiseres reserva).'); return }
+    setBusy(true)
+    try {
+      await api('/api/v1/payroll/bonus-rule', { method: 'PUT', body: JSON.stringify({ on: gate.on, reserve: res, mode: gate.mode }) })
+      say('ok', gate.on ? 'Regra ligada. As folhas por fechar já a usam; as fechadas ficam como estão.' : 'Regra desligada. As comissões voltam a pagar-se por inteiro nas folhas por fechar.')
+      await carregar(false); setGate({ on: gate.on, reserve: res ? String(res) : '', mode: gate.mode })
+    } catch (e: any) { say('err', e?.status === 404 ? 'O servidor ainda não foi actualizado para este pacote. A regra fica disponível quando for.' : (e?.message || 'Não guardou.')) }
+    finally { setBusy(false) }
+  }
+  const gateGuardado = d?.rules?.bonusGate ? { on: !!d.rules.bonusGate.on, reserve: Number(d.rules.bonusGate.reserve) || 0, mode: d.rules.bonusGate.mode === 'upto' ? 'upto' : 'all' } : null
+  const gateMudou = !!gate && !!gateGuardado && (gate.on !== gateGuardado.on || gate.mode !== gateGuardado.mode || (gate.reserve.trim() === '' ? 0 : parseFloat(gate.reserve)) !== gateGuardado.reserve)
   useEffect(() => { carregar() }, [])
   const guardar = async () => {
     if (busy) return
@@ -7949,6 +8009,37 @@ function SalRegras({ say }: { say: SalDizer }) {
         </div>
         <button className="btn-primary sal-guardar-r" style={{ marginTop: 14 }} disabled={busy} onClick={guardar}>Guardar o horário</button>
       </section>
+
+      {gate && (
+        <section className="lanc-card sal-regras sal-gate" style={{ marginTop: 16 }}>
+          <h2 className="sec-title">Comissões</h2>
+          <div className="sal-gate-l">
+            <Interruptor on={gate.on} label="Pagar comissões só com o que sobra do mês" onChange={v => setGate({ ...gate, on: v })} />
+            <div><strong>Pagar comissões só com o que sobra do mês</strong>
+              <span>{gateGuardado?.on ? 'Ligada' : 'Desligada'}{gateMudou ? ' · por guardar' : ''}</span></div>
+          </div>
+          <p className="hint" style={{ margin: '10px 0 0' }}>A comissão calcula-se sobre o departamento, que não vê a oficina toda: pode dar comissão num mês em que a oficina fica a perder. Com isto ligado, as comissões só se pagam com o que a oficina fez no mês, depois de tirado o resto da folha (salários, fixos e o que é pago à parte) e a reserva. O que não se pagar não passa para o mês seguinte. O salário nunca mexe.</p>
+          {gate.on && (
+            <>
+              <div className="sal-campo">
+                <span className="fl" id="sal-modo-l">Se o que sobra não chegar para as comissões todas</span>
+                <div className="chips sal-modo" role="group" aria-labelledby="sal-modo-l">
+                  {([['all', 'Não se paga nenhuma'], ['upto', 'Paga-se o que houver']] as const).map(([k, l]) => (
+                    <button key={k} type="button" className={`chip ${gate.mode === k ? 'on' : ''}`} aria-pressed={gate.mode === k} onClick={() => setGate({ ...gate, mode: k })}>{l}</button>
+                  ))}
+                </div>
+                <div className="lanc-nature">{gate.mode === 'all' ? 'Basta faltar um metical para a comissão inteira: nesse mês ninguém recebe comissão.' : 'A comissão paga-se até onde a sobra chegar. Havendo várias pessoas, cada uma recebe a mesma parte da sua.'}</div>
+              </div>
+              <div className="sal-campo">
+                <label className="fl" htmlFor="sal-reserva">Reserva da oficina</label>
+                <div className="sal-reserva"><MoneyInput id="sal-reserva" placeholder="0,00" value={gate.reserve} onChange={(v: string) => setGate({ ...gate, reserve: v })} /></div>
+                <div className="lanc-nature">O que a oficina guarda do resultado do mês antes de pagar comissões. Sem reserva, basta o mês não ficar negativo depois de as pagar.</div>
+              </div>
+            </>
+          )}
+          <button className="btn-primary sal-guardar-g" style={{ marginTop: 14 }} disabled={busy || !gateMudou} onClick={guardarGate}>Guardar</button>
+        </section>
+      )}
 
       <section className="lanc-card sal-regras" style={{ marginTop: 16 }}>
         <h2 className="sec-title">Dias em que a oficina fecha</h2>
@@ -9109,7 +9200,8 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                       {x.comissao && (
                         <div className="ct-comissao">
                           <span>Comissão de {pct(x.comissao.percent)} · {x.name}
-                            <small>{antes > 0 ? `sobre ${fmtMT(antes)}, antes dos salários` : 'sem lucro antes dos salários neste mês'}</small></span>
+                            <small>{antes > 0 ? `sobre ${fmtMT(antes)}, antes dos salários` : 'sem lucro antes dos salários neste mês'}</small>
+                            {d.comissaoSoComSobra && x.comissao.valor > 0 && <small className="ct-comissao-regra">É a calculada: o que se paga depende do que sobra do mês (a conta está na folha de salários).</small>}</span>
                           <strong>{fmtMT(x.comissao.valor)}</strong>
                         </div>
                       )}
@@ -9173,7 +9265,8 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
               {deptos.filter((x: any) => x.comissao).map((x: any) => (
                 <div key={x.id} className="ct-comissao">
                   <span>Comissão de {pct(x.comissao.percent)} · {x.name}
-                    <small>{x.lucro > 0 ? `sobre o lucro de ${fmtMT(x.lucro)}${(x.recebe || []).length ? ', já com o que recebe de outros departamentos' : ''}` : 'sem lucro neste mês'}</small></span>
+                    <small>{x.lucro > 0 ? `sobre o lucro de ${fmtMT(x.lucro)}${(x.recebe || []).length ? ', já com o que recebe de outros departamentos' : ''}` : 'sem lucro neste mês'}</small>
+                    {d.comissaoSoComSobra && x.comissao.valor > 0 && <small className="ct-comissao-regra">É a calculada: o que se paga depende do que sobra do mês (a conta está na folha de salários).</small>}</span>
                   <strong>{fmtMT(x.comissao.valor)}</strong>
                 </div>
               ))}
@@ -9223,7 +9316,7 @@ function ContasMes({ onLancar, onLancarAnual, onEdit, onOpenOS, vista0, onVista,
                     <div key={r.id} className={`lanc-recent-row com-acoes ${r.counts_in_result === false ? 'neutral' : ''} ${sel ? 'a-escolher' : ''} ${sel?.has(r.id) ? 'escolhido' : ''}`}>
                       <button className="lanc-recent-main" role={sel ? 'checkbox' : undefined} aria-checked={sel ? sel.has(r.id) : undefined} onClick={() => sel ? tocarSel(r.id) : onEdit(r)}>
                         {sel && <span className={`ct-visto ${sel.has(r.id) ? 'on' : ''}`} aria-hidden="true">{sel.has(r.id) && <i className="ti ti-check"></i>}</span>}
-                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}{r.source === 'payroll' && <span className="g-tag g-folha">da folha</span>}{r.source === 'advance' && <span className="g-tag g-folha">adiantamento</span>}{r.statement_line_id && <span className="g-tag g-extracto">no extracto</span>}</span>
+                        <span className="lanc-recent-desc">{catNomes(r) || '—'}{r.plate ? ` · ${r.plate}` : ''}{r.source === 'os' && <span className="g-tag">pagamento do carro</span>}{r.source === 'shop' && <span className="g-tag">encomenda da loja</span>}{r.source === 'payroll' && <span className="g-tag g-folha">da folha</span>}{r.source === 'advance' && <span className="g-tag g-folha">adiantamento</span>}{r.statement_line_id && <span className="g-tag g-extracto">no extracto</span>}</span>
                         <span className="sub">{[r.description, r.counterparty, diaCurto(r.acct_date), r.payment_method ? LANC_METHOD_LABEL[r.payment_method] : null,
                           r.has_receipt ? 'com factura' : 'sem factura', r.vat > 0 ? `inclui ${fmtMT(r.vat)} de IVA` : null,
                           r.pending_review ? `lançado por ${r.created_by_name || 'equipa'}, ainda fora das contas` : null].filter(Boolean).join(' · ')}</span>
@@ -13076,7 +13169,7 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
   const [sel, setSel] = useState<string | null>(vista0?.sel || null)
-  const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas' | 'loja' | 'fotos'>(vista0?.modo || null)
+  const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas' | 'loja' | 'fotos' | 'encomendas'>(vista0?.modo || null)
   const [aMais, setAMais] = useState(false)
   const pedido = useRef(0)
   useEffect(() => { onVista?.({ q, so, sel, modo }) }, [q, so, sel, modo])
@@ -13102,7 +13195,9 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
   if (sel) return <StockItem id={sel} onBack={(mudou?: boolean) => { setSel(null); if (mudou) carregar() }} onOpenCar={onOpenCar} />
   if (modo === 'saidas') return <StockSaidas onBack={() => setModo(null)} onOpenCar={onOpenCar} onOpenItem={(id: string) => { setModo(null); setSel(id) }} />
   if (modo === 'colar') return <StockColar onBack={(feito?: string) => { setModo(null); if (feito) { say('ok', feito); carregar() } }} />
-  if (modo === 'loja') return <StockLoja onBack={() => setModo(null)} onFotos={() => setModo('fotos')} onFiltrar={(f) => { setQ(''); setSo(f); setModo(null) }} />
+  if (modo === 'loja') return <StockLoja onBack={() => setModo(null)} onFotos={() => setModo('fotos')} onEncomendas={() => setModo('encomendas')} onFiltrar={(f) => { setQ(''); setSo(f); setModo(null) }} />
+  // (v133) ao abrir um artigo a partir de uma encomenda, «voltar» regressa às encomendas (o artigo aberto tem prioridade, acima)
+  if (modo === 'encomendas') return <StockEncomendas onBack={() => { setModo(null); carregar() }} onOpenItem={(id: string) => setSel(id)} />
   if (modo === 'fotos') return <StockFotosLote onBack={(feito?: string) => { setModo('loja'); if (feito) carregar() }} />
 
   const itens: any[] = [...(d?.items || []), ...extra], s = d?.summary
@@ -13120,6 +13215,20 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
         <h1>Stock</h1>
         {s && <span className="page-head-sub">{s.items === 1 ? '1 artigo' : `${s.items} artigos`}</span>}
       </div>
+      {s?.orders && (s.orders.any || s.orders.toShip + s.orders.ready + s.orders.shipped + s.orders.returning > 0) && (() => {
+        // (v133) as encomendas da loja online: quem trata do stock chega a elas por aqui (e pelo «Hoje»)
+        const o = s.orders, tratar = o.toShip + o.returning
+        const partes = [o.toShip ? `${o.toShip} por preparar` : '', o.returning ? `${o.returning} a voltar` : '', o.ready ? (o.ready === 1 ? '1 pronta' : `${o.ready} prontas`) : '', o.shipped ? `${o.shipped} a caminho` : ''].filter(Boolean)
+        return (
+          <div className="stk-alertas">
+            <button type="button" className={`stk-alerta stk-enc-abrir ${tratar ? '' : 'calmo'}`} onClick={() => setModo('encomendas')}>
+              <i className="ti ti-shopping-bag" aria-hidden="true"></i>
+              <span>{tratar ? (tratar === 1 ? '1 encomenda da loja para tratar' : `${tratar} encomendas da loja para tratar`) : 'Encomendas da loja'}<small>{partes.join(' · ') || 'nenhuma em aberto'}</small></span>
+              <i className="ti ti-chevron-right" aria-hidden="true"></i>
+            </button>
+          </div>
+        )
+      })()}
       {d?.canCost && s && s.items > 0 && (
         <div className="stk-resumo">
           <div><span>Valor do stock, ao custo</span><strong>{fmtMT(s.value)}</strong></div>
@@ -13296,6 +13405,7 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
   if (!d) return <main className="reception stock"><p className="empty">A carregar…</p></main>
   const dif = modo === 'contagem' && qtd != null ? Math.round((qtd - it.qty) * 1000) / 1000 : null
   const loja = estadoNaLoja(it, (d.photos || []).length)
+  const porSair: number = (d.shopOrders || []).reduce((a: number, o: any) => a + (Number(o.qty) || 0), 0)      // (v133) vendido na loja e ainda na prateleira
   return (
     <main className="reception stock stk-artigo">
       <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={() => onBack(mudou.current)}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
@@ -13320,6 +13430,12 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
           {d.onCars.map((c: any) => <button key={c.id} type="button" className="stk-carro" onClick={() => onOpenCar(c.id)}>{c.plate || c.number} · {fmtQtd(c.qty)} {it.unit}</button>)}
         </div>
       )}
+      {(d.shopOrders || []).length > 0 && (
+        <div className="stk-emcarros stk-por-sair">
+          <span>Vendido na loja online e ainda por sair da oficina (já não conta no «Há agora»):</span>
+          {d.shopOrders.map((o: any) => <span key={o.id} className="chip-ro">{o.reference} · {fmtQtd(o.qty)} {it.unit}</span>)}
+        </div>
+      )}
       {d.canManage && !modo && (
         <div className="stk-acoes">
           <button type="button" className="btn-primary" onClick={() => abrir('entrada')}><i className="ti ti-package-import" aria-hidden="true"></i> Chegou mercadoria</button>
@@ -13339,7 +13455,7 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
       {(modo === 'entrada' || modo === 'contagem') && (
         <div className="mdl-form stk-form">
           <div className="mdl-form-head">{modo === 'entrada' ? 'Chegou mercadoria' : 'Contagem'}</div>
-          <p className="hint">{modo === 'entrada' ? `A quantidade soma-se à que há.${d.canCost ? ' Se escreveres o custo, fica como o custo do artigo.' : ''}` : `Conta o que há na prateleira e escreve o número. O sistema diz ${fmtQtd(it.qty)} ${it.unit}; a diferença fica registada.`}</p>
+          <p className="hint">{modo === 'entrada' ? `A quantidade soma-se à que há.${d.canCost ? ' Se escreveres o custo, fica como o custo do artigo.' : ''}` : `Conta o que há na prateleira e escreve o número. O sistema diz ${fmtQtd(it.qty)} ${it.unit}; a diferença fica registada.${porSair > 0 ? ` Não contes ${fmtQtd(porSair)} ${it.unit} que já ${porSair === 1 ? 'está vendida' : 'estão vendidas'} na loja online e ainda não ${porSair === 1 ? 'saiu' : 'saíram'}: põe-${porSair === 1 ? 'na' : 'nas'} de parte.` : ''}`}</p>
           <div className="stk-form-2">
             <div><label className="fl" htmlFor="stk-mov-q">{modo === 'entrada' ? 'Quantas chegaram' : 'Quantas contaste'}</label><input id="stk-mov-q" type="text" inputMode="decimal" value={f.qty} onChange={e => setF({ ...f, qty: soQtd(e.target.value) })} placeholder="0" autoFocus /></div>
             {modo === 'entrada' && d.canCost && <div><label className="fl" htmlFor="stk-mov-c">Custo por unidade</label><MoneyInput id="stk-mov-c" value={f.cost} onChange={v => setF((x: any) => ({ ...x, cost: v }))} placeholder={it.cost != null ? moneyFromValue(it.cost) : '0,00'} /></div>}
@@ -13578,7 +13694,7 @@ function FotosDoArtigo({ itemId, nome, fotos, max, podeMexer, onMudou, say }: { 
 
 // Loja online (só o dono): o que está à venda, o que falta a cada artigo, e a chave com que o site da loja lê o stock.
 // A chave mostra-se uma única vez, ao criá-la: o servidor guarda só o resumo dela.
-function StockLoja({ onBack, onFiltrar, onFotos }: { onBack: () => void; onFiltrar: (so: 'shop' | 'shop_noprice' | 'shop_nophoto') => void; onFotos: () => void }) {
+function StockLoja({ onBack, onFiltrar, onFotos, onEncomendas }: { onBack: () => void; onFiltrar: (so: 'shop' | 'shop_noprice' | 'shop_nophoto') => void; onFotos: () => void; onEncomendas: () => void }) {
   const [d, setD] = useState<any>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
@@ -13610,7 +13726,7 @@ function StockLoja({ onBack, onFiltrar, onFotos }: { onBack: () => void; onFiltr
     <main className="reception stock stk-loja">
       <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
       <div className="page-head"><h1>Loja online</h1></div>
-      <p className="hint stk-loja-intro">O site da loja lê daqui os artigos, os preços, as quantidades e as fotografias: o stock é um só. As encomendas feitas na loja chegam no passo seguinte.</p>
+      <p className="hint stk-loja-intro">O site da loja lê daqui os artigos, os preços, as quantidades e as fotografias, e regista aqui as encomendas: o stock é um só.</p>
       <Banner msg={msg} onClose={() => setMsg(null)} />
       <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
       {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
@@ -13637,6 +13753,19 @@ function StockLoja({ onBack, onFiltrar, onFotos }: { onBack: () => void; onFiltr
             </div>
           </div>
 
+          {d.orders !== undefined && <h2 className="sec-title stk-h2">Encomendas</h2>}
+          {d.orders !== undefined && <div className="stk-loja-cartao stk-loja-enc">
+            {d.orders == null
+              ? <p className="hint">As encomendas ainda não estão disponíveis: falta aplicar a migration 0105 na base de dados.</p>
+              : (
+                <>
+                  <div className="stk-loja-topo"><strong>{d.orders.open}</strong><span>{d.orders.open === 1 ? 'encomenda em aberto' : 'encomendas em aberto'}</span></div>
+                  <p className="hint">O site regista a encomenda, a peça sai do stock nesse momento e o cliente paga na entrega. Quem trata do stock prepara-as e entrega-as em Stock → Encomendas.{d.orders.tests > 0 ? ` Há ${d.orders.tests === 1 ? '1 encomenda de teste' : `${d.orders.tests} encomendas de teste`}.` : ''}</p>
+                  <div className="stk-acoes"><button type="button" className="btn-ghost stk-loja-enc-ver" onClick={onEncomendas}><i className="ti ti-shopping-bag" aria-hidden="true"></i> Ver as encomendas</button></div>
+                </>
+              )}
+          </div>}
+
           <h2 className="sec-title stk-h2">Ligação do site</h2>
           <div className="stk-loja-cartao stk-loja-ligacao">
             <span className="stk-loja-rot">Endereço da API</span>
@@ -13649,7 +13778,7 @@ function StockLoja({ onBack, onFiltrar, onFotos }: { onBack: () => void; onFiltr
                 <p>Vai para o servidor do site da loja. Nunca para o código que corre no telemóvel ou no computador do cliente.</p>
               </div>
             )}
-            {!k && !nova && <p className="hint stk-chave-info">Ainda não há chave. O site da loja precisa dela para ler os artigos.</p>}
+            {!k && !nova && <p className="hint stk-chave-info">Ainda não há chave. O site da loja precisa dela para ler os artigos e registar encomendas.</p>}
             {k && <p className="stk-chave-info">Acaba em <code>…{k.hint}</code> · criada a {dataHoraPt(k.createdAt)} · {k.lastUsedAt ? `usada pela última vez a ${dataHoraPt(k.lastUsedAt)}` : 'ainda não foi usada'}</p>}
             <div className="stk-acoes">
               {!k && <button type="button" className="btn-primary stk-chave-criar" disabled={busy} onClick={criar}><i className="ti ti-key" aria-hidden="true"></i> {busy ? 'A criar…' : 'Criar chave'}</button>}
@@ -13814,6 +13943,198 @@ function StockSaidas({ onBack, onOpenCar, onOpenItem }: { onBack: () => void; on
           {resto.length === 0 ? <p className="hint">Não há mais.</p> : <div className="stk-saidas-l">{resto.map(linha)}</div>}
           {d.truncated && <p className="hint">Estão aqui as 600 mais recentes.</p>}
         </>
+      )}
+    </main>
+  )
+}
+
+// ── Encomendas da loja online (v133) ────────────────────────
+// O site da loja regista as encomendas; aqui a oficina trata delas: prepara-as, entrega-as ao balcão a quem as vem
+// levantar (e recebe), recebe de volta as que o motorista não conseguiu entregar, e cancela-as enquanto a peça cá está.
+// Vê isto quem trata do stock (stock:use). O valor é o das peças, com IVA; o custo nunca aparece aqui.
+const ENC_METODOS: [string, string][] = [['mpesa', 'M-Pesa'], ['emola', 'e-Mola'], ['cash', 'Dinheiro'], ['transfer', 'Transferência'], ['card', 'Cartão']]
+const ENC_MOTIVO: Record<string, string> = { refused: 'o cliente recusou a encomenda', not_found: 'o cliente não estava', wrong_part: 'a peça não servia', damaged: 'a peça chegou estragada', other: 'outro motivo' }
+const encMetodo = (m: any) => ENC_METODOS.find(x => x[0] === m)?.[1] || m || ''
+// «hoje», «ontem», «há 3 dias»: pelos dias do calendário de quem vê (uma encomenda das 23h, vista de manhã, é de ontem)
+const encHa = (quando: any) => {
+  const dia = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const dias = Math.round((dia(new Date()) - dia(new Date(quando))) / 86400000)
+  return dias <= 0 ? 'hoje' : dias === 1 ? 'ontem' : `há ${dias} dias`
+}
+const ENC_GRUPOS: [string, string, string][] = [
+  ['to_ship', 'Por preparar', 'Separa as peças, embala e marca «Está pronta».'],
+  ['returning', 'A voltar', 'A entrega falhou e o motorista traz a peça de volta.'],
+  ['ready', 'Prontas', 'À espera de quem as vem buscar.'],
+  ['shipped', 'A caminho', 'Saíram com o motorista. A loja avisa quando forem entregues.'],
+]
+
+function StockEncomendas({ onBack, onOpenItem }: { onBack: () => void; onOpenItem: (id: string) => void }) {
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
+  const [ask, setAsk] = useState<any>(null)
+  const [busy, setBusy] = useState<string | null>(null)                 // a encomenda em que se está a mexer
+  const [acao, setAcao] = useState<{ id: string; tipo: 'entregar' | 'receber'; metodo?: string; volta?: boolean } | null>(null)
+  const [verFechadas, setVerFechadas] = useState(false)
+  const carregar = () => api('/api/v1/shop-orders').then(r => { setD(r); setErro(null) }).catch((e: any) => setErro(e?.message || 'Não foi possível carregar as encomendas.'))
+  useEffect(() => {
+    carregar()
+    // uma encomenda nova aparece sem ser preciso sair e voltar a entrar
+    const t = setInterval(() => { if (document.visibilityState === 'visible') carregar() }, 60000)
+    return () => clearInterval(t)
+  }, [])
+  const dar = async (o: any, passo: string, corpo: any, feito: string) => {
+    setBusy(o.id); setMsg(null)
+    try {
+      await api(`/api/v1/shop-orders/${o.id}/${passo}`, { method: 'POST', body: JSON.stringify(corpo || {}) })
+      setAcao(null); setMsg({ kind: 'ok', text: feito })
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível guardar. Tenta outra vez.' }) }
+    finally { await carregar(); setBusy(null) }
+  }
+  const apagarTestes = async () => {
+    setMsg(null)
+    try { const r = await api('/api/v1/shop-orders/tests', { method: 'DELETE' }); setMsg({ kind: 'ok', text: r.deleted === 1 ? 'Apagada 1 encomenda de teste.' : `Apagadas ${r.deleted} encomendas de teste.` }) }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível apagar as encomendas de teste.' }) }
+    finally { await carregar() }
+  }
+
+  const cartao = (o: any) => {
+    const levantar = o.delivery.type === 'pickup', paga = o.payment.status === 'paid', ocupado = busy === o.id
+    const aqui = acao?.id === o.id ? acao : null
+    const naOficina = o.status === 'to_ship' || o.status === 'ready'
+    const podeEntregar = levantar && naOficina
+    const fechaODono = !!d.canManage && !levantar && (o.status === 'ready' || o.status === 'shipped')
+    const aberta = naOficina || o.status === 'shipped' || o.status === 'returning'
+    const entregar = () => paga
+      ? setAsk({ text: `Dar a encomenda ${o.reference} como entregue?`, detail: 'Já está paga. Fica só registado que o cliente a levou.', yes: 'Entregue',
+                 run: () => dar(o, 'deliver', {}, `Encomenda ${o.reference} entregue.`) })
+      : setAcao({ id: o.id, tipo: 'entregar' })
+    const passou = o.status === 'ready' && o.ready ? `Pronta desde ${dataHoraPt(o.ready.at)}${o.ready.by ? ` · ${o.ready.by}` : ''}`
+      : o.status === 'shipped' && o.shipped ? `Saiu a ${dataHoraPt(o.shipped.at)}${o.shipped.by ? ` com ${o.shipped.by}` : ''}`
+      : o.status === 'returning' && o.returning ? `A entrega falhou: ${ENC_MOTIVO[o.returning.reason] || 'outro motivo'}${o.returning.note ? ` (${o.returning.note})` : ''}`
+      : o.status === 'delivered' && o.delivered ? `Entregue a ${dataHoraPt(o.delivered.at)}${o.delivered.by ? ` · ${o.delivered.by}` : levantar ? '' : ' · pelo motorista'}`
+      : o.status === 'returned' && o.returned ? `Voltou a ${dataHoraPt(o.returned.at)}${o.returned.by ? ` · ${o.returned.by}` : ''} · ${o.returned.restocked ? 'a peça voltou ao stock' : 'a peça não voltou ao stock'}`
+      : o.status === 'cancelled' && o.cancelled ? `Cancelada a ${dataHoraPt(o.cancelled.at)} · ${o.cancelled.where === 'shop' ? 'pela loja' : (o.cancelled.by || 'na oficina')}${o.cancelled.reason ? ` · ${o.cancelled.reason}` : ''}`
+      : ''
+    return (
+      <article key={o.id} className={`enc ${o.stale ? 'parada' : ''} ${aberta ? '' : 'fechada'}`} data-ref={o.reference}>
+        <header className="enc-1">
+          <strong className="enc-ref">{o.reference}{o.test && <span className="enc-tag">teste</span>}</strong>
+          <span className="enc-valor">{fmtMT(o.payment.amount)}</span>
+        </header>
+        <p className="enc-cli"><span>{o.customer.name}</span>
+          {o.customer.phone && <a className="enc-tel" href={`tel:${String(o.customer.phone).replace(/[^\d+]/g, '')}`}><i className="ti ti-phone" aria-hidden="true"></i> {o.customer.phone}</a>}</p>
+        <p className="enc-ent"><i className={`ti ${levantar ? 'ti-building-store' : 'ti-truck-delivery'}`} aria-hidden="true"></i>
+          <span>{levantar ? 'Levanta na oficina' : `Entrega${o.delivery.zone ? ` · ${o.delivery.zone}` : ''}`}
+            {!levantar && o.delivery.address && <small>{o.delivery.address}</small>}
+            {o.delivery.notes && <small>{o.delivery.notes}</small>}</span></p>
+        <ul className="enc-linhas">
+          {o.lines.map((l: any, k: number) => (
+            <li key={k}><span className="enc-q">{fmtQtd(l.qty)} {l.unit}</span>
+              <button type="button" className="enc-art" onClick={() => onOpenItem(l.itemId)}><span>{l.name}</span><small>{l.sku}</small></button></li>
+          ))}
+        </ul>
+        <p className={`enc-pag ${paga ? 'ok' : ''}`}>
+          {paga ? `Paga · ${encMetodo(o.payment.method)}${o.payment.where === 'shop' ? ' · na loja' : o.payment.by ? ` · recebeu ${o.payment.by}` : ''}`
+            : !aberta ? 'Não chegou a ser paga.'
+            : o.status === 'returning' ? 'Não foi paga: a entrega falhou.'
+            : levantar ? `Paga ao levantar: ${fmtMT(o.payment.amount)}`
+            : `Paga ao motorista: ${fmtMT(o.payment.amount)}${o.delivery.fee > 0 ? `, mais ${fmtMT(o.delivery.fee)} de entrega` : ''}`}
+        </p>
+        <p className="enc-meta">Encomendada {encHa(o.createdAt)}{passou ? ` · ${passou}` : ''}</p>
+        {o.stale && <p className="enc-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>Parada há {o.days} dias. Liga ao cliente, ou cancela a encomenda para a peça voltar ao stock.</span></p>}
+        {o.refundDue && <p className="enc-aviso"><i className="ti ti-alert-triangle" aria-hidden="true"></i><span>Já estava paga: o dinheiro tem de ser devolvido ao cliente.{o.ledgerKept ? ' O recebimento já estava confirmado nas contas: lança a devolução em Lançar.' : ''}</span></p>}
+
+        {aqui?.tipo === 'entregar' && (
+          <div className="mdl-form enc-form">
+            <div className="mdl-form-head">Como pagou o cliente?</div>
+            <div className="chips enc-metodos" role="group" aria-label="Forma de pagamento">
+              {ENC_METODOS.map(([v, l]) => <button key={v} type="button" className={`chip ${aqui.metodo === v ? 'on' : ''}`} aria-pressed={aqui.metodo === v} onClick={() => setAcao({ ...aqui, metodo: v })}>{l}</button>)}
+            </div>
+            <p className="hint">Fica registado que recebeste {fmtMT(o.payment.amount)} e o recebimento entra nas contas.</p>
+            <div className="wf-nav">
+              <button type="button" className="btn-ghost" disabled={ocupado} onClick={() => setAcao(null)}>Voltar</button>
+              <button type="button" className="btn-primary enc-confirmar" disabled={ocupado || !aqui.metodo}
+                onClick={() => dar(o, 'deliver', { method: aqui.metodo }, `Encomenda ${o.reference} entregue e paga (${encMetodo(aqui.metodo)}).`)}>{ocupado ? 'A guardar…' : 'Recebi e entreguei'}</button>
+            </div>
+          </div>
+        )}
+        {aqui?.tipo === 'receber' && (
+          <div className="mdl-form enc-form">
+            <div className="mdl-form-head">A peça volta ao stock?</div>
+            <div className="chips enc-volta" role="group" aria-label="A peça volta ao stock">
+              <button type="button" className={`chip ${aqui.volta === true ? 'on' : ''}`} aria-pressed={aqui.volta === true} onClick={() => setAcao({ ...aqui, volta: true })}>Sim, está boa</button>
+              <button type="button" className={`chip ${aqui.volta === false ? 'on' : ''}`} aria-pressed={aqui.volta === false} onClick={() => setAcao({ ...aqui, volta: false })}>Não volta</button>
+            </div>
+            <p className="hint">{aqui.volta === false ? 'A peça não volta a contar no stock (veio estragada, ou não veio).' : 'Se estiver boa, volta a contar no stock e a loja pode vendê-la outra vez.'}</p>
+            <div className="wf-nav">
+              <button type="button" className="btn-ghost" disabled={ocupado} onClick={() => setAcao(null)}>Voltar</button>
+              <button type="button" className="btn-primary enc-confirmar" disabled={ocupado || aqui.volta == null}
+                onClick={() => dar(o, 'returned', { restock: aqui.volta }, aqui.volta ? `Peça da encomenda ${o.reference} recebida: voltou ao stock.` : `Peça da encomenda ${o.reference} recebida. Não voltou ao stock.`)}>{ocupado ? 'A guardar…' : 'Guardar'}</button>
+            </div>
+          </div>
+        )}
+        {aberta && !aqui && (
+          <div className="enc-acoes">
+            {o.status === 'to_ship' && <button type="button" className="btn-primary enc-pronta" disabled={ocupado}
+              onClick={() => dar(o, 'ready', {}, `Encomenda ${o.reference} pronta. ${levantar ? 'A loja avisa o cliente para a vir buscar.' : 'Fica à espera do motorista.'}`)}><i className="ti ti-package" aria-hidden="true"></i> Está pronta</button>}
+            {podeEntregar && <button type="button" className={`${o.status === 'ready' ? 'btn-primary' : 'btn-ghost'} enc-entregar`} disabled={ocupado} onClick={entregar}><i className="ti ti-hand-stop" aria-hidden="true"></i> {paga ? 'Entregue' : 'Entregue e paga'}</button>}
+            {o.status === 'returning' && <button type="button" className="btn-primary enc-receber" disabled={ocupado} onClick={() => setAcao({ id: o.id, tipo: 'receber' })}><i className="ti ti-package-import" aria-hidden="true"></i> Recebi a peça</button>}
+            {fechaODono && <button type="button" className="btn-ghost enc-fechar" disabled={ocupado}
+              onClick={() => setAsk({ text: `Fechar a encomenda ${o.reference} à mão?`, detail: 'Normalmente é a loja que a dá como entregue, quando o motorista entrega e recebe. Usa isto só se isso já aconteceu e a loja não o registou.', yes: 'Continuar', run: entregar })}>Fechar à mão</button>}
+            {naOficina && <button type="button" className="btn-ghost danger enc-cancelar" disabled={ocupado}
+              onClick={() => setAsk({ text: `Cancelar a encomenda ${o.reference}?`, detail: o.test ? 'É uma encomenda de teste: não mexe no stock.' : 'A peça volta ao stock e a loja fica a saber que foi cancelada.', yes: 'Cancelar a encomenda', danger: true,
+                                      needsReason: true, reasonPlaceholder: 'Porquê? (o cliente desistiu, a peça não está boa…)',
+                                      run: (motivo?: string) => dar(o, 'cancel', { reason: motivo }, `Encomenda ${o.reference} cancelada.${o.test ? '' : ' A peça voltou ao stock.'}`) })}>Cancelar</button>}
+          </div>
+        )}
+      </article>
+    )
+  }
+
+  // as de teste ficam à parte, no fim: não se misturam com as de clientes nem entram nas contagens
+  const todas: any[] = (d?.orders || []).filter((o: any) => !o.test), deTeste: any[] = (d?.orders || []).filter((o: any) => o.test)
+  const doEstado = (s: string) => todas.filter(o => o.status === s).sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt))     // as mais antigas primeiro
+  const fechadas = todas.filter(o => o.status === 'delivered' || o.status === 'returned' || o.status === 'cancelled')
+  const emAberto = todas.length - fechadas.length
+  return (
+    <main className="reception stock stk-encomendas">
+      <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
+      <div className="page-head"><h1>Encomendas da loja</h1>{d && <span className="page-head-sub">{emAberto === 0 ? 'nenhuma em aberto' : emAberto === 1 ? '1 em aberto' : `${emAberto} em aberto`}</span>}</div>
+      <Banner msg={msg} onClose={() => setMsg(null)} />
+      <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={(motivo?: string) => { const r = ask?.run; setAsk(null); r?.(motivo) }} />
+      {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
+      {!d && !erro && <p className="empty">A carregar…</p>}
+      {d && todas.length === 0 && (
+        <div className="lanc-card stk-vazio enc-vazio"><p><strong>Ainda não chegou nenhuma encomenda da loja online.</strong></p>
+          <p className="hint">Quando o site registar uma, aparece aqui e no «Hoje». A peça sai do stock nesse momento.</p></div>
+      )}
+      {d && ENC_GRUPOS.map(([s, titulo, nota]) => {
+        const l = doEstado(s)
+        return l.length === 0 ? null : (
+          <section key={s} className={`enc-grupo enc-${s}`}>
+            <h2 className="sec-title stk-h2">{titulo} · {l.length}</h2>
+            <p className="hint enc-nota">{nota}</p>
+            <div className="enc-lista">{l.map(cartao)}</div>
+          </section>
+        )
+      })}
+      {d && todas.length > 0 && emAberto === 0 && <p className="hint enc-tudo">Não há encomendas por tratar.</p>}
+      {d && fechadas.length > 0 && (
+        <section className="enc-grupo enc-fechadas">
+          <button type="button" className="btn-ghost enc-ver-fechadas" aria-expanded={verFechadas} onClick={() => setVerFechadas(v => !v)}>
+            <i className={`ti ${verFechadas ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true"></i> {verFechadas ? 'Esconder as fechadas' : `Ver as fechadas dos últimos 45 dias · ${fechadas.length}`}</button>
+          {verFechadas && <div className="enc-lista">{fechadas.map(cartao)}</div>}
+        </section>
+      )}
+      {d && deTeste.length > 0 && (
+        <section className="enc-grupo enc-testes">
+          <h2 className="sec-title stk-h2">De teste · {deTeste.length}</h2>
+          <p className="hint enc-nota">Servem para o site da loja ensaiar (a referência começa por TEST-). Tratam-se como as outras, mas não mexem no stock nem nas contas.</p>
+          <div className="enc-lista">{deTeste.map(cartao)}</div>
+          {d.canManage && <button type="button" className="btn-ghost danger enc-apagar-testes"
+            onClick={() => setAsk({ text: deTeste.length === 1 ? 'Apagar a encomenda de teste?' : `Apagar as ${deTeste.length} encomendas de teste?`, detail: 'Saem da lista de vez. Não mexeram no stock nem nas contas.', yes: 'Apagar', danger: true, run: apagarTestes })}>Apagar as de teste</button>}
+        </section>
       )}
     </main>
   )

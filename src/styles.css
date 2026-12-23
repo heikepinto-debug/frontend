@@ -3272,3 +3272,84 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 @media (prefers-color-scheme: dark) {
   .exp-avisos { background: rgba(146,64,14,.28); color: #FCD34D; }
 }
+
+/* ── v131: comissões só com o que sobra do mês (só o dono) ─────── */
+/* Folha: a conta da sobra, por cima da lista das pessoas */
+.sal-sobra { margin: 0 0 12px; padding: 14px 16px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--s1); }
+.sal-sobra h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 650; }
+.sal-sobra .sal-conta { margin: 0; }
+.sal-sobra-fim { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: 14px; line-height: 1.45; }
+.sal-sobra-fim i { font-size: 18px; flex-shrink: 0; margin-top: 1px; color: var(--viz-sobe, #15803D); }
+.sal-sobra.corta .sal-sobra-fim i { color: #B45309; }
+.sal-sobra .hint { margin: 8px 0 0; }
+/* sobre o fundo do bloco, o cinzento das notas ficava abaixo do contraste mínimo: aqui vão um tom mais escuras */
+.sal-sobra .sal-conta dt small, .sal-sobra .hint { color: var(--ink-2); }
+.sal-sobra .sal-conta small.sal-cortada-n { color: #92400E; }
+.sal-sobra-ir { display: flex; align-items: center; min-height: 44px; padding: 0; font-size: 13.5px; color: var(--ink-2); }
+/* o resumo de cada pessoa na lista pode ir a mais de uma linha (até três): «comissão cortada» não pode ficar escondido nas reticências */
+.sal-p .pessoa-txt span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+/* a comissão de uma pessoa, quando a regra a cortou: diz quanto era */
+.sal-conta small.sal-cortada-n { color: #92400E; }
+/* Regras: ligar a regra e escrever a reserva */
+.sal-gate-l { display: flex; gap: 12px; align-items: center; }
+.sal-gate-l > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sal-gate-l strong { font-size: 15px; font-weight: 650; line-height: 1.3; }
+.sal-gate-l > div > span { font-size: 12.5px; color: var(--ink-3); }
+.sal-reserva { max-width: 240px; }
+.sal-modo { margin-top: 2px; }
+.sal-modo .chip { min-height: 44px; }
+/* Contas do mês: com a regra ligada, a comissão que lá se mostra é a calculada */
+.ct-comissao small.ct-comissao-regra { margin-top: 3px; color: var(--ink-2); }
+@media (prefers-color-scheme: dark) {
+  .sal-conta small.sal-cortada-n { color: #FCD34D; }
+  .sal-sobra-fim i { color: #4ADE80; }
+  .sal-sobra.corta .sal-sobra-fim i { color: #FBBF24; }
+}
+
+/* ── v133: encomendas da loja online ───────────────────────── */
+.stk-alerta.calmo { border-color: var(--line-2); background: var(--s2); color: var(--ink); }
+.stk-alerta.calmo small { color: var(--ink-2); }
+.stk-por-sair .chip-ro { font-variant-numeric: tabular-nums; }
+/* as notas por baixo de cada título vão um tom mais escuras do que as dicas do resto da aplicação: sobre o fundo da página, o cinzento claro ficava abaixo do contraste mínimo */
+.stk-encomendas .enc-nota { margin: -4px 0 8px; color: var(--ink-2); }
+.enc-lista { display: grid; gap: 10px; }
+.enc { background: var(--s2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.enc.parada { border-color: #E3B46C; }
+.enc.fechada { background: var(--s1); }
+.enc-1 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.enc-ref { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.enc-tag { margin-left: 8px; padding: 1px 7px; border-radius: 8px; border: 1px solid var(--line-2); font-size: 11px; font-weight: 600; color: var(--ink-2); vertical-align: 1px; }
+.enc-valor { flex-shrink: 0; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.enc-cli { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; margin: 6px 0 0; font-size: 14px; }
+.enc-cli > span { min-width: 0; overflow-wrap: anywhere; }
+.enc-tel { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
+.enc-ent { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 0; font-size: 14px; }
+.enc-ent i { font-size: 18px; flex-shrink: 0; margin-top: 1px; color: var(--ink-2); }
+.enc-ent span { min-width: 0; font-weight: 600; }
+.enc-ent small { display: block; font-weight: 400; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.enc-linhas { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.enc-linhas li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); }
+.enc-q { flex-shrink: 0; min-width: 52px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.enc-art { flex: 1; min-width: 0; min-height: 48px; padding: 6px 0; background: none; border: none; text-align: left; color: var(--ink); cursor: pointer; font-size: 14px; }
+.enc-art span { display: block; overflow-wrap: anywhere; }
+.enc-art small { display: block; font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.enc-pag { margin: 10px 0 0; font-size: 14px; font-weight: 600; }
+.enc-pag.ok { color: var(--ok); }
+.enc-meta { margin: 2px 0 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.4; overflow-wrap: anywhere; }
+.enc-aviso { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 10px; border-radius: 10px; border: 1px solid #E3B46C; background: #FDF6EA; color: #8A4B08; font-size: 13.5px; line-height: 1.4; }
+.enc-aviso i { font-size: 17px; flex-shrink: 0; margin-top: 1px; }
+.enc-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.enc-acoes button { min-height: 44px; flex: 1 1 auto; justify-content: center; }
+.enc-acoes .btn-ghost { border: 1px solid var(--line-2); }
+.enc-form { margin: 12px 0 0; }
+.enc-form .chip { min-height: 44px; }
+.enc-form .hint { margin: 10px 0 0; color: var(--ink-2); }
+.enc-ver-fechadas { width: 100%; min-height: 44px; justify-content: center; margin: 14px 0 8px; border: 1px solid var(--line-2); }
+.enc-tudo { margin: 4px 0 0; }
+.enc-testes { margin-top: 18px; }
+.enc-apagar-testes { width: 100%; min-height: 44px; justify-content: center; margin-top: 10px; border: 1px solid var(--line-2); }
+@media (prefers-color-scheme: dark) {
+  .enc.parada { border-color: #B4690E; }
+  /* no escuro, o vermelho dos botões «Cancelar» e «Apagar» não se lia sobre o cartão: aqui vai mais claro */
+  .stk-encomendas .btn-ghost.danger { color: #F97066; }
+}
