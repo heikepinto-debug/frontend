@@ -1,0 +1,125 @@
+/* ============================================================
+   A página do cliente de cada carro (v135) — /c/<código>
+   Da família do relatório de inspeção: Barlow, a letra das matrículas e da sinalética de estrada; a chapa da
+   matrícula; a cor da oficina num só sítio. Pensada primeiro para o telemóvel, com dados móveis: uma coluna,
+   sem ícones descarregados, sem imagens além do logótipo da oficina.
+   ============================================================ */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #fff; }
+.cp { --cp-papel: #FFFFFF; --cp-grafite: #1F262C; --cp-aco: #56616A; --cp-linha: #CFD5DA; --cp-tenue: #F2F4F5;
+  --cp-brand: #1E8E4E; --cp-bloco: #1A7A43; --cp-sobre: #fff; --cp-sobre-inv: #14181B; --cp-alerta: #8A4B08; --cp-alerta-f: #FBEBD3;
+  --cp-cond: 'Barlow Condensed', 'Arial Narrow', 'Barlow', sans-serif;
+  color-scheme: light; min-height: 100vh; background: var(--cp-papel); color: var(--cp-grafite);
+  font-family: 'Barlow', system-ui, sans-serif; font-size: 16.5px; line-height: 1.5; }
+.cp::before { content: ''; display: block; height: 6px; background: var(--cp-brand); }
+/* O ponto de partida não pesa (:where): cada bloco, mais abaixo, diz as suas margens sem ter de lutar com ele. */
+:where(.cp) :is(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0; padding: 0; }
+:where(.cp) :is(ul, ol) { list-style: none; }
+:where(.cp) :is(h1, h2, h3) { font-family: var(--cp-cond); font-weight: 600; letter-spacing: .005em; }
+:where(.cp) a { color: inherit; text-underline-offset: 3px; }
+:where(.cp) button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: inherit; }
+.cp :focus-visible { outline: 3px solid var(--cp-grafite); outline-offset: 2px; }
+
+.cp-exemplo { margin: 0; padding: 9px 20px; background: #14181B; color: #fff; font-size: 14.5px; font-weight: 500; text-align: center; }
+.cp-aviso { max-width: 34em; margin: 0 auto; padding: 20vh 24px 0; }
+.cp-aviso h1 { font-size: 34px; line-height: 1.08; margin-bottom: 12px; }
+.cp-aviso .cp-btn { margin-top: 20px; }
+
+.cp-folha { max-width: 640px; margin: 0 auto; padding: 0 20px 48px; }
+.cp-cab { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 0 14px; }
+.cp-oficina { display: flex; align-items: center; gap: 10px; min-width: 0; font-weight: 600; font-size: 15.5px; line-height: 1.2; }
+.cp-oficina img { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+.cp-doc { flex-shrink: 0; font-size: 14px; color: var(--cp-aco); }
+
+.cp-ident { padding-top: 18px; }
+.cp-chapa { display: inline-block; padding: 8px 14px 7px; border: 2.5px solid #14181B; border-radius: 7px; background: #FCFCFA; color: #14181B;
+  font-family: var(--cp-cond); font-weight: 700; font-size: 30px; line-height: 1; letter-spacing: .07em; white-space: nowrap; }
+.cp-ident h1 { margin-top: 14px; font-size: 38px; line-height: 1.03; }
+.cp-sub { margin-top: 6px; color: var(--cp-aco); font-size: 15px; }
+.cp-rotulo { font-size: 14px; font-weight: 600; color: var(--cp-aco); }
+
+/* Agora na oficina: a pista dos cinco passos é o que a página tem de seu. */
+.cp-agora { margin-top: 28px; padding: 20px 18px 22px; border-radius: 8px; background: var(--cp-tenue); }
+.cp-pista { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 14px; }
+.cp-pista li { position: relative; height: 10px; border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--cp-linha); }
+.cp-pista li.feito { background: var(--cp-grafite); box-shadow: none; }
+.cp-pista li.aqui { background: var(--cp-brand); box-shadow: none; }
+.cp-pista li.aqui::after { content: ''; position: absolute; left: 50%; top: 14px; width: 0; height: 0; margin-left: -6px;
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 7px solid var(--cp-grafite); }
+.cp-pista span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cp-passo-n { margin-top: 26px; font-size: 14px; color: var(--cp-aco); }
+.cp-agora h2 { margin-top: 2px; font-size: 40px; line-height: 1.02; }
+.cp-passo-f { margin-top: 8px; max-width: 30em; font-size: 17.5px; }
+.cp-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin-top: 18px; padding-top: 16px; border-top: 1.5px solid var(--cp-linha); }
+.cp-datas dt { font-size: 13.5px; color: var(--cp-aco); }
+.cp-datas dd { font-weight: 600; }
+.cp-agora .cp-btn { margin-top: 18px; }
+
+.cp-bloco { margin-top: 34px; }
+.cp-bloco h2 { margin-top: 4px; font-size: 30px; line-height: 1.08; }
+.cp-bloco > p:not(.cp-rotulo) { margin-top: 8px; max-width: 34em; }
+.cp-nota { color: var(--cp-aco); font-size: 15px; }
+.cp-alerta { display: inline-block; padding: 8px 12px; border-radius: 6px; background: var(--cp-alerta-f); color: var(--cp-alerta); font-weight: 500; }
+
+.cp-falta ul { margin-top: 10px; border-top: 1.5px solid var(--cp-grafite); }
+.cp-falta li { display: grid; gap: 2px; padding: 13px 0 12px; border-bottom: 1px solid var(--cp-linha); }
+.cp-falta strong { font-weight: 600; font-size: 17.5px; line-height: 1.3; }
+.cp-falta span { font-size: 14px; color: var(--cp-aco); }
+
+/* O pedido de marcação: o único bloco com a cor da oficina. */
+.cp-marcar { margin-top: 36px; padding: 22px 20px 24px; border-radius: 8px; background: var(--cp-bloco, var(--cp-brand)); color: var(--cp-sobre); }
+.cp-marcar h2 { font-size: 28px; line-height: 1.08; }
+.cp-marcar p { margin-top: 8px; max-width: 32em; }
+.cp-marcar .cp-btn { margin-top: 16px; background: var(--cp-sobre); color: var(--cp-sobre-inv); }
+.cp-marcar .cp-lig { margin-top: 12px; }
+.cp-marcar :focus-visible { outline-color: var(--cp-sobre); }
+.cp-form { display: grid; gap: 12px; max-width: 420px; margin-top: 16px; }
+.cp-form .cp-btn { margin-top: 4px; justify-self: start; }
+.cp-campo { display: grid; gap: 5px; font-size: 14.5px; font-weight: 500; }
+.cp input, .cp textarea { width: 100%; margin: 0; padding: 12px 13px; border: 1.5px solid transparent; border-radius: 6px; background: #fff; color: #14181B;
+  font: inherit; font-size: 16px; resize: vertical; }
+.cp input:focus, .cp textarea:focus { border-color: #14181B; box-shadow: 0 0 0 3px rgba(255, 255, 255, .45); outline: none; }
+.cp-erro { margin-top: 0 !important; padding: 9px 12px; border-radius: 6px; background: #fff; color: #A32A1F; font-weight: 500; font-size: 14.5px; }
+.cp .cp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 22px; border-radius: 7px;
+  background: var(--cp-grafite); color: #fff; font-weight: 600; font-size: 16.5px; text-decoration: none; }
+.cp .cp-btn:disabled { opacity: .65; cursor: default; }
+.cp .cp-btn.linha { background: none; border: 1.5px solid var(--cp-grafite); color: var(--cp-grafite); min-height: 46px; padding: 0 16px; font-size: 15.5px; }
+.cp .cp-lig { min-height: 36px; font-weight: 600; font-size: 14.5px; text-decoration: underline; text-underline-offset: 3px; }
+
+/* As visitas: uma linha do tempo, da mais recente para a mais antiga. */
+.cp-visitas ol { margin-top: 12px; border-left: 2.5px solid var(--cp-grafite); }
+.cp-visitas ol > li { position: relative; padding: 0 0 26px 18px; }
+.cp-visitas ol > li:last-child { padding-bottom: 2px; }
+.cp-visitas ol > li::before { content: ''; position: absolute; left: -7.5px; top: 7px; width: 12.5px; height: 12.5px; border-radius: 50%; background: var(--cp-grafite); }
+.cp-visitas h3 { font-size: 24px; line-height: 1.12; }
+.cp-vis-km { font-size: 14.5px; color: var(--cp-aco); }
+.cp-feito { margin-top: 8px; display: grid; gap: 3px; }
+.cp-feito li { position: relative; padding-left: 17px; font-weight: 500; }
+.cp-feito li::before { content: ''; position: absolute; left: 0; top: .6em; width: 9px; height: 2.5px; background: var(--cp-grafite); }
+.cp-resumo { margin-top: 8px; max-width: 34em; white-space: pre-line; }
+.cp-garantia { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: var(--cp-tenue); font-size: 15px; max-width: 34em; }
+
+.cp-rodape { display: grid; gap: 12px; margin-top: 40px; padding-top: 16px; border-top: 3px solid var(--cp-grafite); font-size: 14px; color: var(--cp-aco); }
+.cp-rodape p { max-width: 46em; }
+.cp-promo { padding-top: 12px; border-top: 1px solid var(--cp-linha); font-size: 13.5px; }
+
+@media (min-width: 700px) {
+  .cp-folha { padding: 8px 28px 64px; }
+  .cp-ident h1 { font-size: 46px; }
+  .cp-agora { padding: 26px 28px 28px; }
+  .cp-agora h2 { font-size: 48px; }
+  .cp-pista { gap: 7px; }
+  .cp-pista li { height: 12px; }
+  .cp-datas { grid-template-columns: repeat(3, 1fr); }
+  .cp-marcar { padding: 26px 28px 28px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cp-pista li.aqui { animation: cp-aqui 1.6s ease-in-out 2; }
+  @keyframes cp-aqui { 50% { opacity: .55; } }
+}
+@media print {
+  .cp-marcar, .cp-agora .cp-btn { display: none !important; }
+  .cp, .cp * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .cp-visitas ol > li, .cp-falta li { break-inside: avoid; }
+}

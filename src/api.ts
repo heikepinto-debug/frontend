@@ -66,6 +66,9 @@ export async function lerServidor(): Promise<{ pacote: string | null; visto: boo
 const numPacote = (p: string | null | undefined) => { const m = /(\d+)/.exec(p || ''); return m ? parseInt(m[1], 10) : 0 }
 // O servidor respondeu e corre um pacote anterior ao desta aplicação (um servidor anterior ao v125 nem diz qual).
 export const servidorParaTras = (s: { pacote: string | null; visto: boolean } = servidor) => s.visto && numPacote(s.pacote) < numPacote(__APP_PACKAGE__)
+// (v134) O servidor respondeu e corre um pacote anterior ao número dado: serve para a aplicação não lhe mandar o que
+// ele ainda não aceita (um servidor anterior ao v134 exige uma versão de termos em todas as entradas).
+export const servidorAntesDe = (n: number, s: { pacote: string | null; visto: boolean } = servidor) => s.visto && numPacote(s.pacote) < n
 
 // Recusa = o servidor recebeu os dados e disse que não servem (4xx). Não é falta de rede: insistir sozinho não adianta.
 export const eRecusa = (status?: number | null) => !!status && status >= 400 && status < 500 && ![401, 408, 429].includes(status)

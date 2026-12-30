@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14181F">
+<title>OficinaHub by Fuel Injection: a oficina que não pára quando o dono sai</title>
+<link rel="icon" type="image/png" href="/icon-192.png">
+<meta name="description" content="O OficinaHub regista cada carro da entrada à entrega, no telemóvel de quem trabalha: fotografias, orçamento, controlo de qualidade, peças e dinheiro. Feito em Moçambique pela Fuel Injection Technology.">
+<meta property="og:title" content="OficinaHub by Fuel Injection: a oficina que não pára quando o dono sai">
+<meta property="og:description" content="Cada carro, cada peça e cada metical ficam registados, no telemóvel de quem trabalha. Feito em Moçambique.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_MZ">
+<style>
+
+:root {
+  /* Uma coluna que segue um carro ao longo do dia: letra de matrícula nos títulos, grafite e chapa da app, um fio índigo a ligar os passos. */
+  color-scheme: light;
+  --tinta: #14181F;
+  --tinta-2: #262C36;
+  --chapa: #F3F4F1;
+  --branco: #FFFFFF;
+  --indigo: #4F46E5;
+  --indigo-esc: #3F37C9;
+  --linha: #D9DCD7;
+  --linha-2: #E6E8E4;
+  --txt-2: #4B5563;
+  --txt-3: #6B7280;
+  --verde: #1E8E4E;
+  --verde-esc: #17723E;
+  --verde-btn: #197A43;
+  --verde-btn-esc: #146338;
+  --verde-bg: #E7F3EB;
+  --ambar: #E3A008;
+  --ambar-bg: #FCF3D9;
+  --vermelho: #CC3A2D;
+  --vermelho-bg: #FBE9E6;
+  --oficina: #0E7490;
+  --cond: 'Barlow Condensed', 'Arial Narrow', 'Barlow', sans-serif;
+  --raio: 12px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 16px; }
+body {
+  margin: 0; background: var(--chapa); color: var(--tinta);
+  font-family: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+  padding-bottom: 76px;
+}
+img, svg { display: block; max-width: 100%; }
+a { color: inherit; }
+p { margin: 0; text-wrap: pretty; }
+h1, h2, h3 { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+:focus-visible { outline: 3px solid var(--indigo); outline-offset: 3px; border-radius: 4px; }
+
+.salto { position: absolute; left: -9999px; top: 0; background: var(--tinta); color: #fff; padding: 10px 14px; z-index: 50; }
+.salto:focus { left: 8px; top: 8px; }
+
+.wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+.ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- letra ---------- */
+.titulo-1 {
+  font-family: var(--cond); font-weight: 700; letter-spacing: -0.012em;
+  font-size: clamp(3.05rem, 12.4vw, 5.7rem); line-height: .94; text-wrap: balance;
+}
+.titulo-2 {
+  font-family: var(--cond); font-weight: 700; letter-spacing: -0.008em;
+  font-size: clamp(2.2rem, 7.4vw, 3.5rem); line-height: 1; text-wrap: balance;
+}
+.titulo-3 { font-size: 1.2rem; font-weight: 600; line-height: 1.25; }
+.lead { font-size: 1.14rem; line-height: 1.5; color: var(--txt-2); }
+.nota { font-size: .92rem; color: var(--txt-3); }
+
+/* ---------- botões ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 54px; padding: 0 24px; border-radius: 10px; border: 2px solid transparent;
+  font: inherit; font-weight: 600; font-size: 1.06rem; line-height: 1.1; text-decoration: none;
+  cursor: pointer; transition: background-color .15s, border-color .15s, transform .08s;
+}
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 22px; height: 22px; flex: none; }
+.btn-wa { background: var(--verde-btn); color: #fff; }
+.btn-wa:hover { background: var(--verde-btn-esc); }
+.btn-tinta { background: var(--tinta); color: #fff; }
+.btn-tinta:hover { background: var(--tinta-2); }
+.btn-linha { background: transparent; color: var(--tinta); border-color: var(--tinta); }
+.btn-linha:hover { background: rgba(20, 24, 31, .06); }
+.btn-claro { background: #fff; color: var(--tinta); }
+.btn-claro:hover { background: var(--chapa); }
+
+/* ---------- topo ---------- */
+.topo { padding: 18px 0 0; }
+.topo .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.marca { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 1.22rem; letter-spacing: -0.01em; }
+.marca svg { width: 38px; height: 38px; }
+.marca-txt { display: flex; flex-direction: column; line-height: 1; }
+.marca-txt small { margin-top: 4px; font-size: .72rem; font-weight: 500; letter-spacing: .01em; color: var(--txt-2); }
+.nav { display: none; align-items: center; gap: 28px; font-weight: 500; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; text-underline-offset: 5px; }
+.entrar { font-weight: 600; text-decoration: none; padding: 10px 4px; }
+.entrar:hover { text-decoration: underline; text-underline-offset: 5px; }
+.topo .btn { display: none; min-height: 46px; padding: 0 18px; font-size: 1rem; }
+
+/* ---------- herói ---------- */
+.heroi { padding: 30px 0 56px; overflow: hidden; }
+.heroi-grelha { display: grid; gap: 44px; }
+.heroi .lead { margin-top: 20px; max-width: 34em; font-size: 1.08rem; }
+.accoes { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.accoes .btn { flex: 1 1 220px; }
+.heroi .nota { margin-top: 18px; display: flex; align-items: flex-start; gap: 9px; }
+.heroi .exemplo { margin-top: 6px; padding-left: 18px; font-size: .92rem; color: var(--txt-3); }
+.heroi .nota::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--verde); flex: none; margin-top: .52em; }
+
+.cena { position: relative; display: flex; flex-direction: column; align-items: center; padding: 6px 0 8px; }
+
+/* telemóvel desenhado */
+.tel {
+  width: 286px; flex: none; background: var(--tinta); border: 10px solid var(--tinta); border-radius: 40px; overflow: hidden;
+  box-shadow: 0 34px 60px -34px rgba(20, 24, 31, .55);
+  font-size: 14px; line-height: 1.35;
+}
+.tel-topo { background: var(--tinta); color: #fff; padding: 16px 16px 14px; }
+.tel-topo small { display: block; font-size: 11.5px; color: #AEB5BE; }
+.tel-topo strong { display: block; font-size: 17px; font-weight: 600; margin-top: 2px; }
+.tel-topo span { display: block; font-size: 12.5px; color: #D6DAE0; margin-top: 1px; }
+.tel-corpo { background: var(--chapa); padding: 14px 12px 12px; }
+.tel-linha { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; font-weight: 600; }
+.tel-linha b { font-family: var(--cond); font-size: 19px; font-weight: 700; color: var(--oficina); }
+.barra-prog { height: 6px; border-radius: 3px; background: var(--linha); overflow: hidden; margin-bottom: 12px; }
+.barra-prog i { display: block; height: 100%; width: 64.3%; background: var(--oficina); }
+.fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.foto { position: relative; background: #fff; border: 1px solid var(--linha-2); border-radius: 10px; padding: 9px 4px 6px; text-align: center; color: #6B7480; }
+.foto svg.ico { width: 34px; height: 34px; margin: 0 auto 3px; }
+.foto em { display: block; font-style: normal; font-size: 10.5px; line-height: 1.15; color: var(--txt-2); }
+.foto .feito { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; background: var(--verde); color: #fff; display: grid; place-items: center; }
+.foto .feito svg { width: 11px; height: 11px; stroke-width: 3.2; }
+.foto.falta { background: transparent; border-style: dashed; border-color: #B8BDC4; color: #9AA1AB; }
+.tel-btn { margin-top: 12px; background: var(--tinta); color: #fff; text-align: center; border-radius: 10px; padding: 11px; font-weight: 600; }
+.tel-nav { display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; background: #fff; border-top: 1px solid var(--linha-2); padding: 8px 6px 12px; font-size: 10.5px; color: var(--txt-3); text-align: center; }
+.tel-nav i { display: block; width: 20px; height: 20px; margin: 0 auto 2px; border: 2px solid currentColor; border-radius: 6px; }
+.tel-nav .activo { color: var(--tinta); font-weight: 600; }
+.tel-nav .mais { width: 42px; height: 42px; border-radius: 14px; background: var(--tinta); margin: -4px auto 0; position: relative; }
+.tel-nav .mais::before, .tel-nav .mais::after { content: ''; position: absolute; left: 50%; top: 50%; background: #fff; border-radius: 1px; }
+.tel-nav .mais::before { width: 16px; height: 2.5px; margin: -1.25px 0 0 -8px; }
+.tel-nav .mais::after { width: 2.5px; height: 16px; margin: -8px 0 0 -1.25px; }
+
+/* a ficha que acompanha o telemóvel */
+.talao {
+  position: relative; align-self: flex-end; width: 232px; margin: -84px 2px 0 0;
+  background: #fff; border: 1px solid var(--linha); border-radius: var(--raio); padding: 14px 16px 16px;
+  box-shadow: 0 18px 34px -22px rgba(20, 24, 31, .5); font-size: 14.5px; line-height: 1.4; transform: rotate(2.2deg);
+}
+.talao strong { display: block; font-size: 15.5px; }
+.talao .mat { font-family: var(--cond); font-weight: 700; font-size: 21px; letter-spacing: .03em; margin: 1px 0 8px; }
+.talao li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--linha-2); }
+.talao li b { font-family: var(--cond); font-size: 17px; font-weight: 700; min-width: 2.6em; }
+
+.carimbo {
+  display: inline-block; font-family: var(--cond); font-weight: 700; text-transform: uppercase; letter-spacing: .07em;
+  font-size: .98rem; line-height: 1; color: var(--verde); border: 2.5px solid currentColor; border-radius: 6px;
+  padding: 5px 9px 4px; transform: rotate(-5deg);
+}
+.talao .carimbo { margin-top: 12px; }
+
+/* ---------- três factos ---------- */
+.factos { border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); background: #fff; }
+.factos ul { display: grid; }
+.factos li { padding: 18px 0; border-top: 1px solid var(--linha-2); }
+.factos li:first-child { border-top: 0; }
+.factos strong { display: block; font-size: 1.05rem; }
+.factos span { color: var(--txt-2); font-size: .98rem; }
+
+/* ---------- secções ---------- */
+.sec { padding: 68px 0; }
+.sec-cab { max-width: 40em; margin-bottom: 36px; }
+.sec-cab .lead { margin-top: 14px; }
+
+/* dores */
+.dores li { padding: 22px 0; border-top: 1px solid var(--linha); display: grid; gap: 8px; }
+.dores li:last-child { border-bottom: 1px solid var(--linha); }
+.dores q { quotes: none; font-family: var(--cond); font-weight: 600; font-size: clamp(1.7rem, 6vw, 2.4rem); line-height: 1.05; }
+.dores p { color: var(--txt-2); max-width: 34em; }
+.dores p b { color: var(--tinta); font-weight: 600; }
+
+/* o fio */
+.dia { background: #fff; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
+.fio { position: relative; }
+.fio::before { content: ''; position: absolute; left: 6px; top: 10px; bottom: 30px; width: 3px; border-radius: 2px; background: var(--indigo); }
+.passo { position: relative; padding: 0 0 44px 34px; }
+.passo:last-child { padding-bottom: 0; }
+.passo::before { content: ''; position: absolute; left: 0; top: 7px; width: 15px; height: 15px; border-radius: 50%; background: #fff; border: 3px solid var(--indigo); }
+.passo:last-child::after { content: ''; position: absolute; left: 0; top: 26px; bottom: 0; width: 15px; background: #fff; }
+.hora { font-family: var(--cond); font-weight: 700; font-size: 1.5rem; line-height: 1; color: var(--indigo); letter-spacing: .01em; }
+.passo .titulo-3 { margin-top: 6px; font-size: 1.35rem; }
+.passo-grelha > div:first-child > p { margin-top: 8px; color: var(--txt-2); max-width: 32em; }
+.passo-grelha { display: grid; gap: 18px; }
+
+.frag { background: var(--chapa); border: 1px solid var(--linha); border-radius: var(--raio); padding: 14px 16px; font-size: 15px; line-height: 1.4; max-width: 420px; }
+.frag-cab { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; color: var(--txt-2); margin-bottom: 9px; }
+.frag-cab::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--oficina); }
+.frag li { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-top: 1px solid var(--linha); }
+.frag li:first-child { border-top: 0; }
+.frag li span:last-child { text-align: right; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.frag .total { font-weight: 600; }
+.frag .total span:last-child { font-family: var(--cond); font-size: 1.25rem; font-weight: 700; }
+.frag .ok { color: var(--verde); display: inline-flex; align-items: center; gap: 6px; }
+.frag .ok svg { width: 15px; height: 15px; stroke-width: 3; }
+.frag .carimbo { margin-top: 12px; }
+.frag p { color: var(--tinta); }
+.frag p + p { margin-top: 6px; }
+.frag .quem { margin-top: 10px; font-size: 13.5px; color: var(--txt-3); }
+.frag .achado { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--linha); font-weight: 500; }
+.frag .achado b { display: block; font-size: 13.5px; font-weight: 600; color: var(--txt-2); margin-bottom: 2px; }
+
+/* PPI */
+.ppi-grelha { display: grid; gap: 36px; align-items: center; }
+.rel { background: #fff; border: 1px solid var(--linha); border-radius: 16px; overflow: hidden; max-width: 440px; }
+.rel-cab { background: var(--tinta); color: #fff; padding: 16px 18px; }
+.rel-cab small { display: block; color: #AEB5BE; font-size: 12.5px; }
+.rel-cab strong { display: block; font-family: var(--cond); font-weight: 700; font-size: 1.7rem; line-height: 1.05; margin-top: 2px; }
+.rel-cab span { font-size: 14px; color: #D6DAE0; }
+.rel-corpo { padding: 16px 18px 18px; }
+.exemplo { margin-top: 20px; }
+.pista { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.pista i { display: block; height: 10px; border-radius: 3px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--linha); }
+.pista i.feito { background: var(--tinta); box-shadow: none; }
+.pista i.aqui { background: var(--indigo); box-shadow: none; }
+.pista-txt { margin: 12px 0 10px; }
+.pista-txt small { display: block; font-size: 13px; color: var(--txt-2); }
+.pista-txt b { display: block; font-family: var(--cond); font-weight: 700; font-size: 1.9rem; line-height: 1; }
+.semaforo { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.semaforo i { display: block; }
+.nao-preencher { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.contas-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 14px; }
+.contas-3 div { border-radius: 10px; padding: 9px 10px; }
+.contas-3 b { display: block; font-family: var(--cond); font-weight: 700; font-size: 1.9rem; line-height: 1; }
+.contas-3 span { font-size: 13px; font-weight: 500; }
+.c-bom { background: var(--verde-bg); color: var(--verde-esc); }
+.c-ate { background: var(--ambar-bg); color: #8A5B00; }
+.c-mau { background: var(--vermelho-bg); color: #A12A20; }
+.rel li { display: grid; grid-template-columns: 12px 1fr; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--linha-2); font-size: 15px; line-height: 1.35; }
+.rel li i { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; }
+.rel li small { grid-column: 2; color: var(--txt-2); font-size: 13.5px; }
+
+/* faixa escura */
+.escura { background: var(--tinta); color: #fff; }
+.escura .lead { color: #C4C9D1; }
+.escura-grelha { display: grid; gap: 36px; align-items: center; }
+.lista-certa li { position: relative; padding: 9px 0 9px 30px; border-top: 1px solid rgba(255, 255, 255, .14); }
+.lista-certa li:last-child { border-bottom: 1px solid rgba(255, 255, 255, .14); }
+.lista-certa li::before { content: ''; position: absolute; left: 4px; top: 16px; width: 12px; height: 7px; border-left: 2.5px solid #7C83FF; border-bottom: 2.5px solid #7C83FF; transform: rotate(-45deg); }
+.escura .lista-certa { margin-top: 24px; }
+.mes { background: var(--tinta-2); border: 1px solid rgba(255, 255, 255, .14); border-radius: 16px; padding: 20px 20px 16px; max-width: 440px; }
+.mes-cab { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.mes-cab strong { font-size: 1.05rem; }
+.mes-cab span { font-size: 13px; color: #AEB5BE; }
+.mes li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .12); color: #D6DAE0; }
+.mes li b { font-family: var(--cond); font-weight: 700; font-size: 1.5rem; color: #fff; letter-spacing: .01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mes .res { color: #fff; font-weight: 600; }
+.mes .res b { font-size: 2.1rem; color: #7EE0A4; }
+.mes p { font-size: 13px; color: #9AA1AB; margin-top: 10px; }
+
+/* peças */
+.pecas-grelha { display: grid; gap: 36px; align-items: center; }
+.mov li { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--linha); }
+.mov li:first-child { border-top: 0; }
+.mov .sinal { font-family: var(--cond); font-weight: 700; font-size: 1.3rem; min-width: 2.2em; }
+.mov .sai { color: var(--vermelho); }
+.mov .entra { color: var(--verde); }
+.mov small { grid-column: 2 / 4; color: var(--txt-2); font-size: 13.5px; }
+.mov li > span:last-child { font-size: 13.5px; color: var(--txt-3); white-space: nowrap; }
+
+/* planos */
+.planos { background: #fff; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
+.planos-grelha { display: grid; gap: 26px 16px; padding-top: 8px; }
+.plano { position: relative; border: 1px solid var(--linha); border-radius: 16px; padding: 26px 22px 22px; background: var(--chapa); display: flex; flex-direction: column; }
+.plano.meio { border: 2.5px solid var(--tinta); background: #fff; padding: 24.5px 20.5px 20.5px; }
+.plano-nome { font-family: var(--cond); font-weight: 700; font-size: 2rem; line-height: 1; }
+.plano-para { color: var(--txt-2); margin-top: 6px; min-height: 2.9em; }
+.preco { margin: 14px 0 16px; padding: 14px 0; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
+.preco b { font-family: var(--cond); font-weight: 700; font-size: 3.1rem; line-height: .95; letter-spacing: -0.01em; }
+.preco span { display: block; color: var(--txt-2); font-size: .98rem; margin-top: 2px; }
+.plano li { position: relative; padding: 5px 0 5px 26px; }
+.plano li::before { content: ''; position: absolute; left: 3px; top: 13px; width: 11px; height: 6px; border-left: 2.5px solid var(--verde); border-bottom: 2.5px solid var(--verde); transform: rotate(-45deg); }
+.plano li.mais { font-weight: 600; padding-left: 0; }
+.plano li.mais::before { display: none; }
+.plano .btn { margin-top: auto; }
+.plano ul { margin-bottom: 22px; }
+.etiqueta { position: absolute; top: -14px; left: 20px; font-size: .86rem; font-weight: 600; line-height: 1.2; background: var(--tinta); color: #fff; border-radius: 6px; padding: 5px 10px; }
+.planos-notas { display: grid; margin-top: 30px; }
+.planos-notas li { padding: 14px 0; border-top: 1px solid var(--linha); color: var(--txt-2); }
+.planos-notas b { display: block; color: var(--tinta); font-weight: 600; }
+
+/* origem */
+.origem { border-top: 1px solid var(--linha); }
+.origem-grelha { display: grid; gap: 18px; }
+.origem .lead { max-width: 34em; }
+.origem .lead + .lead { margin-top: 12px; color: var(--tinta); font-weight: 500; }
+
+/* arranque */
+.passos-3 { display: grid; gap: 0; counter-reset: p; }
+.passos-3 li { counter-increment: p; display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; padding: 22px 0; border-top: 1px solid var(--linha); }
+.passos-3 li:last-child { border-bottom: 1px solid var(--linha); }
+.passos-3 li::before { content: counter(p); grid-row: 1 / 3; font-family: var(--cond); font-weight: 700; font-size: 3.4rem; line-height: .9; color: var(--indigo); min-width: .9em; }
+.passos-3 p { color: var(--txt-2); max-width: 30em; }
+
+/* confiança */
+.conf { background: #fff; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
+.conf-grelha { display: grid; gap: 0 40px; }
+.conf-grelha li { padding: 18px 0; border-top: 1px solid var(--linha); }
+.conf-grelha p { color: var(--txt-2); margin-top: 4px; }
+
+/* perguntas */
+.perg details { border-top: 1px solid var(--linha); }
+.perg details:last-child { border-bottom: 1px solid var(--linha); }
+.perg summary { list-style: none; cursor: pointer; padding: 18px 44px 18px 0; position: relative; font-weight: 600; font-size: 1.12rem; }
+.perg summary::-webkit-details-marker { display: none; }
+.perg summary::before, .perg summary::after { content: ''; position: absolute; right: 8px; top: 50%; width: 16px; height: 2.5px; margin-top: -1.25px; background: var(--tinta); border-radius: 2px; transition: transform .18s; }
+.perg summary::after { transform: rotate(90deg); }
+.perg details[open] summary::after { transform: rotate(0deg); }
+.perg details p { padding: 0 0 20px; color: var(--txt-2); max-width: 40em; }
+
+/* contacto */
+.contacto { background: var(--tinta); color: #fff; }
+.contacto .lead { color: #C4C9D1; }
+.contacto-grelha { display: grid; gap: 34px; }
+.form { background: #fff; color: var(--tinta); border-radius: 18px; padding: 24px 20px; }
+.campos { display: grid; gap: 16px; }
+.campo label { display: block; font-weight: 600; font-size: .98rem; margin-bottom: 6px; }
+.campo label small { font-weight: 400; color: var(--txt-3); }
+.campo input, .campo select, .campo textarea {
+  width: 100%; font: inherit; color: inherit; background: #fff; border: 1.5px solid #B8BDC4; border-radius: 10px; padding: 13px 14px; min-height: 52px;
+}
+.campo textarea { min-height: 96px; resize: vertical; }
+.campo input:focus, .campo select:focus, .campo textarea:focus { outline: 3px solid var(--indigo); outline-offset: 1px; border-color: var(--indigo); }
+.campo .erro { display: none; color: var(--vermelho); font-size: .92rem; margin-top: 5px; }
+.campo.mal input { border-color: var(--vermelho); }
+.campo.mal .erro { display: block; }
+.form .btn { width: 100%; margin-top: 20px; }
+.form .nota { margin-top: 12px; }
+.feito-caixa { display: none; }
+.form.enviado .campos, .form.enviado > .btn, .form.enviado > .nota { display: none; }
+.form.enviado .feito-caixa { display: block; }
+.feito-caixa h3 { font-family: var(--cond); font-weight: 700; font-size: 2rem; line-height: 1; }
+.feito-caixa p { margin-top: 10px; color: var(--txt-2); }
+.feito-caixa .btn { margin-top: 16px; }
+.feito-caixa .btn[hidden] { display: none; }
+.feito-caixa pre { white-space: pre-wrap; font: inherit; font-size: .96rem; background: var(--chapa); border: 1px solid var(--linha); border-radius: 10px; padding: 12px 14px; margin: 14px 0 0; }
+.contacto-lado li { padding: 14px 0; border-top: 1px solid rgba(255, 255, 255, .14); }
+.contacto-lado li:last-child { border-bottom: 1px solid rgba(255, 255, 255, .14); }
+.contacto-lado strong { display: block; }
+.contacto-lado span { color: #C4C9D1; display: block; }
+.contacto-directo a { color: #fff; text-underline-offset: 4px; overflow-wrap: anywhere; }
+.contacto-directo span + span { margin-top: 2px; }
+.contacto-lado { margin-top: 26px; }
+
+/* rodapé */
+.rodape { background: var(--tinta); color: #AEB5BE; border-top: 1px solid rgba(255, 255, 255, .14); padding: 26px 0 30px; font-size: .95rem; }
+.rodape .wrap { display: grid; gap: 14px; }
+.rodape .marca { color: #fff; font-size: 1.08rem; }
+.rodape .marca svg { width: 30px; height: 30px; }
+.rodape .marca-txt small { color: #AEB5BE; }
+.rodape nav { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.rodape nav a { text-decoration: none; }
+.rodape nav a:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+.rodape-contactos { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.rodape-contactos a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.rodape-contactos a:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+
+/* barra fixa no telemóvel */
+.barra { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #fff; border-top: 1px solid var(--linha); padding: 10px 12px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; transform: translateY(110%); transition: transform .22s ease; }
+.barra.visivel { transform: none; }
+.barra .btn { min-height: 50px; padding: 0 10px; font-size: 1rem; }
+
+/* ---------- ecrãs largos ---------- */
+@media (min-width: 720px) {
+  .wrap { padding: 0 32px; }
+  .factos ul { grid-template-columns: repeat(3, 1fr); gap: 0 32px; }
+  .factos li { border-top: 0; padding: 22px 0; }
+  .accoes .btn { flex: 0 0 auto; }
+  .planos-grelha { grid-template-columns: repeat(3, 1fr); align-items: stretch; }
+  .conf-grelha { grid-template-columns: repeat(2, 1fr); }
+  .planos-notas { grid-template-columns: repeat(3, 1fr); gap: 0 32px; }
+  .passos-3 { grid-template-columns: repeat(3, 1fr); gap: 0 32px; }
+  .passos-3 li { border-bottom: 1px solid var(--linha); grid-template-columns: 1fr; }
+  .passos-3 li::before { grid-row: auto; margin-bottom: 8px; }
+  .campos { grid-template-columns: 1fr 1fr; }
+  .campo.largo { grid-column: 1 / 3; }
+  .form { padding: 30px 28px; }
+  .dores li { grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; padding: 26px 0; }
+}
+
+@media (min-width: 940px) {
+  body { padding-bottom: 0; font-size: 18px; }
+  .barra { display: none; }
+  .nav { display: flex; }
+  .topo .btn { display: inline-flex; }
+  .topo { padding-top: 22px; }
+  .heroi { padding: 64px 0 88px; }
+  .heroi .lead { font-size: 1.14rem; }
+  .heroi-grelha { grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr); align-items: center; gap: 40px; }
+  .cena { display: flex; flex-direction: row; justify-content: flex-end; align-items: flex-start; padding-right: 150px; padding-bottom: 64px; }
+  .talao { position: absolute; right: 0; bottom: 0; margin: 0; }
+  .sec { padding: 104px 0; }
+  .sec-cab { margin-bottom: 52px; }
+  .fio::before { left: 163px; }
+  .passo { padding: 0 0 64px 0; display: grid; grid-template-columns: 132px 34px minmax(0, 1fr); column-gap: 14px; }
+  .passo::before { left: 157px; top: 9px; }
+  .passo:last-child::after { left: 157px; }
+  .hora { grid-column: 1; grid-row: 1; text-align: right; font-size: 2.1rem; }
+  .passo > .passo-grelha { grid-column: 3; grid-row: 1; }
+  .passo .titulo-3 { margin-top: 0; font-size: 1.5rem; }
+  .passo-grelha { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 40px; align-items: start; }
+  .ppi-grelha, .escura-grelha, .pecas-grelha, .origem-grelha { grid-template-columns: 1fr 1fr; gap: 64px; }
+  .rel, .mes { justify-self: end; width: 100%; }
+  .contacto-grelha { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 64px; align-items: start; }
+  .rodape .wrap { grid-template-columns: 1fr auto; align-items: center; }
+  .rodape p { grid-column: 1 / 3; }
+}
+
+@keyframes pulsa { 0% { transform: scale(1); } 40% { transform: scale(1.4); } 100% { transform: scale(1); } }
+@keyframes pousa { from { transform: rotate(-1.5deg) translateY(-12px); } to { transform: rotate(2.2deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .cena .foto .feito { animation: pulsa .42s ease-out; animation-delay: calc(.6s + var(--i) * .14s); }
+  .cena .talao { animation: pousa .55s cubic-bezier(.3, 1.4, .5, 1); animation-delay: 2s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .btn, .barra, .perg summary::before, .perg summary::after { transition: none; }
+}
+</style>
+</head>
+<body>
+<a class="salto" href="#conteudo">Saltar para o conteúdo</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-marca" viewBox="0 0 40 40"><rect width="40" height="40" rx="10" fill="#4F46E5"/><circle cx="20" cy="20" r="10.5" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M15.6 15v10M24.4 15v10M15.6 20h8.8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-conversa" viewBox="0 0 24 24"><path d="M4 5.5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16.5H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M8 10h8M8 13h5"/></symbol>
+  <symbol id="i-visto" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-frente" viewBox="0 0 48 48"><path d="M11 24l3.5-9h19l3.5 9"/><rect x="8" y="24" width="32" height="10" rx="3"/><circle cx="14" cy="29" r="1.8"/><circle cx="34" cy="29" r="1.8"/><path d="M12 34v3M36 34v3M20 29h8"/></symbol>
+  <symbol id="i-tras" viewBox="0 0 48 48"><path d="M11 24l3.5-9h19l3.5 9"/><rect x="8" y="24" width="32" height="10" rx="3"/><path d="M11.5 28h5M31.5 28h5M12 34v3M36 34v3M20 30h8"/></symbol>
+  <symbol id="i-lado" viewBox="0 0 48 48"><path d="M5 31v-5.5l6.5-1.5 5.5-7h12.5l6.5 7 7 1.5V31"/><circle cx="14" cy="32" r="3.6"/><circle cx="35" cy="32" r="3.6"/><path d="M17.6 32h13.8M5 31h5.4M38.6 31H43"/></symbol>
+  <symbol id="i-tecto" viewBox="0 0 48 48"><rect x="14" y="5" width="20" height="38" rx="8"/><path d="M17.5 16h13M17.5 31h13"/></symbol>
+  <symbol id="i-roda" viewBox="0 0 48 48"><circle cx="24" cy="24" r="15"/><circle cx="24" cy="24" r="4.5"/><path d="M24 9v10.5M24 28.5V39M9 24h10.5M28.5 24H39"/></symbol>
+  <symbol id="i-volante" viewBox="0 0 48 48"><circle cx="24" cy="24" r="14.5"/><circle cx="24" cy="24" r="3"/><path d="M10 21.5h11M27 21.5h11M24 27v11"/></symbol>
+  <symbol id="i-painel" viewBox="0 0 48 48"><path d="M8 33a16 16 0 0 1 32 0z"/><path d="M24 33l7-10.5"/></symbol>
+  <symbol id="i-km" viewBox="0 0 48 48"><rect x="7" y="16" width="34" height="16" rx="3"/><path d="M15.5 16v16M24 16v16M32.5 16v16"/></symbol>
+  <symbol id="i-bateria" viewBox="0 0 48 48"><rect x="8" y="17" width="32" height="19" rx="3"/><path d="M14 17v-4h5v4M29 17v-4h5v4M13.5 26.5h6M28.5 26.5h6M31.5 23.5v6"/></symbol>
+  <symbol id="i-camara" viewBox="0 0 48 48"><path d="M8 17h7l3-4h12l3 4h7v19H8z"/><circle cx="24" cy="26" r="5.5"/></symbol>
+</svg>
+
+<header class="topo">
+  <div class="wrap">
+    <a class="marca" href="#" aria-label="OficinaHub by Fuel Injection, início">
+      <svg aria-hidden="true"><use href="#i-marca"/></svg><span class="marca-txt">OficinaHub<small>by Fuel Injection</small></span>
+    </a>
+    <nav class="nav" aria-label="Secções">
+      <a href="#dia">Como funciona</a>
+      <a href="#planos">Planos</a>
+      <a href="#perguntas">Perguntas</a>
+    </nav>
+    <div style="display:flex;align-items:center;gap:18px">
+      <a class="entrar" href="/?app=1">Entrar</a>
+      <a class="btn btn-tinta" href="#contacto">Pedir demonstração</a>
+    </div>
+  </div>
+</header>
+
+<main id="conteudo">
+
+<section class="heroi">
+  <div class="wrap heroi-grelha">
+    <div>
+      <h1 class="titulo-1">A oficina que não pára quando o dono sai.</h1>
+      <p class="lead">O OficinaHub regista cada carro da entrada à entrega, no telemóvel de quem trabalha: fotografias, orçamento, controlo de qualidade, peças e dinheiro. O dono vê tudo, esteja onde estiver.</p>
+      <div class="accoes">
+        <a class="btn btn-wa" href="#contacto" data-wa><svg class="ico" aria-hidden="true"><use href="#i-conversa"/></svg>Falar no WhatsApp</a>
+        <a class="btn btn-linha" href="#contacto">Pedir demonstração</a>
+      </div>
+      <p class="nota"><span>Feito pela Fuel Injection Technology, em Matola Rio.<br>Trabalhamos com ele todos os dias na nossa oficina.</span></p>
+      <p class="exemplo">Os ecrãs desta página mostram dados de exemplo.</p>
+    </div>
+
+    <div class="cena" aria-hidden="true">
+      <div class="tel">
+        <div class="tel-topo">
+          <small>Oficina Exemplo</small>
+          <strong>Entrada do carro</strong>
+          <span>Toyota Hilux, ABC 123 MC</span>
+        </div>
+        <div class="tel-corpo">
+          <div class="tel-linha"><span>Fotografias</span><b id="conta-fotos">9 de 14</b></div>
+          <div class="barra-prog"><i></i></div>
+          <div class="fotos">
+            <div class="foto"><span class="feito" style="--i:0"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-frente"/></svg><em>Frente</em></div>
+            <div class="foto"><span class="feito" style="--i:1"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-tras"/></svg><em>Traseira</em></div>
+            <div class="foto"><span class="feito" style="--i:2"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-lado"/></svg><em>Esquerda</em></div>
+            <div class="foto"><span class="feito" style="--i:3"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-lado"/></svg><em>Direita</em></div>
+            <div class="foto"><span class="feito" style="--i:4"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-tecto"/></svg><em>Tejadilho</em></div>
+            <div class="foto"><span class="feito" style="--i:5"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-volante"/></svg><em>Interior</em></div>
+            <div class="foto"><span class="feito" style="--i:6"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-roda"/></svg><em>Roda diant. esq.</em></div>
+            <div class="foto"><span class="feito" style="--i:7"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-roda"/></svg><em>Roda diant. dir.</em></div>
+            <div class="foto"><span class="feito" style="--i:8"><svg class="ico"><use href="#i-visto"/></svg></span><svg class="ico"><use href="#i-painel"/></svg><em>Painel ligado</em></div>
+            <div class="foto falta"><svg class="ico"><use href="#i-camara"/></svg><em>Quilómetros</em></div>
+            <div class="foto falta"><svg class="ico"><use href="#i-camara"/></svg><em>Bateria</em></div>
+            <div class="foto falta"><svg class="ico"><use href="#i-camara"/></svg><em>Roda tras. esq.</em></div>
+          </div>
+          <div class="tel-btn">Continuar</div>
+        </div>
+        <div class="tel-nav">
+          <span class="activo"><i></i>Hoje</span><span><i></i>Carros</span><span><span class="mais"></span></span><span><i></i>Lançar</span><span><i></i>Mais</span>
+        </div>
+      </div>
+
+      <div class="talao">
+        <strong>Toyota Hilux 2.8</strong>
+        <div class="mat">ABC 123 MC</div>
+        <ul>
+          <li><b>08:12</b>Entrada na oficina</li>
+          <li><b>14</b>fotografias com hora</li>
+          <li><b>3</b>danos anotados</li>
+          <li><b>08:19</b>Assinada pelo cliente</li>
+        </ul>
+        <span class="carimbo">Entrada registada</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="factos" aria-label="Três factos">
+  <div class="wrap">
+    <ul>
+      <li><strong>No telemóvel</strong><span>Instala-se a partir do navegador, sem loja de aplicações.</span></li>
+      <li><strong>Sem rede também</strong><span>A entrada fica guardada no telemóvel e segue quando a rede voltar.</span></li>
+      <li><strong>Feito para cá</strong><span>Em português, em meticais e com os feriados de Moçambique.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="dores">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Já ouviste isto na tua oficina?</h2>
+    </div>
+    <ul class="dores">
+      <li><q>«Esse risco não estava aí.»</q><p><b>Catorze fotografias à entrada</b>, com data e hora, e o cliente assina no ecrã.</p></li>
+      <li><q>«O meu carro já está pronto?»</q><p><b>Cada carro mostra em que passo está.</b> Vê-se no telemóvel, sem ligar a ninguém.</p></li>
+      <li><q>«Quem levou esta peça, e para que carro?»</q><p><b>Cada peça que sai do stock</b> fica ligada a um carro e a quem a tirou.</p></li>
+      <li><q>«O carro saiu e ninguém verificou.»</q><p><b>Nenhum carro é entregue</b> sem o controlo de qualidade aprovado. Fica escrito quem o aprovou, e a que horas.</p></li>
+      <li><q>«Afinal, quanto ganhámos este mês?»</q><p><b>Contas do mês com IVA</b>, por departamento. Só o dono as vê.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec dia" id="dia">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Um carro, do portão à entrega.</h2>
+      <p class="lead">Segue uma Hilux durante um dia. Cada passo fica registado por quem o fez, com a hora.</p>
+    </div>
+
+    <ol class="fio">
+      <li class="passo">
+        <div class="hora">08:12</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Entrada</h3>
+            <p>A recepção fotografa o carro, anota os danos e os objectos, e o cliente assina os termos no ecrã. Fica um PDF com tudo, com o nome da tua oficina.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Ficha de entrada</div>
+            <ul>
+              <li><span>Fotografias</span><span class="ok"><svg class="ico"><use href="#i-visto"/></svg>14 de 14</span></li>
+              <li><span>Danos anotados</span><span>3</span></li>
+              <li><span>Objectos no carro</span><span>Macaco, triângulo</span></li>
+              <li><span>Termos assinados</span><span>08:19</span></li>
+            </ul>
+          </div>
+        </div>
+      </li>
+
+      <li class="passo">
+        <div class="hora">09:05</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Diagnóstico</h3>
+            <p>O mecânico regista as queixas do cliente, o que encontrou e o resultado do scan. Um só diagnóstico pode explicar várias queixas.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Queixas e diagnóstico</div>
+            <p>«Barulho na frente ao travar.»</p>
+            <p>«Luz do ABS acesa.»</p>
+            <p class="achado"><b>O que o mecânico encontrou</b>Pastilhas dianteiras no limite. Sensor de ABS dianteiro esquerdo avariado.</p>
+          </div>
+        </div>
+      </li>
+
+      <li class="passo">
+        <div class="hora">10:30</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Orçamento</h3>
+            <p>O orçamento sai com mão-de-obra e peças, em PDF. O cliente aprova tudo ou pede alterações, e só então o trabalho avança.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Orçamento</div>
+            <ul>
+              <li><span>Pastilhas de travão dianteiras</span><span>4 800 MT</span></li>
+              <li><span>Sensor de ABS</span><span>6 200 MT</span></li>
+              <li><span>Mão-de-obra, 2 horas</span><span>4 000 MT</span></li>
+              <li class="total"><span>Total sem IVA</span><span>15 000 MT</span></li>
+            </ul>
+          </div>
+        </div>
+      </li>
+
+      <li class="passo">
+        <div class="hora">11:15</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Execução</h3>
+            <p>As peças saem do stock para este carro. Se o carro tiver de ir a um fornecedor, fica escrito quem o levou e quando voltou.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Peças deste carro</div>
+            <ul>
+              <li><span>Pastilhas dianteiras</span><span>1 jogo</span></li>
+              <li><span>Sensor de ABS</span><span>1 un</span></li>
+            </ul>
+            <p class="quem">Tiradas do stock pelo mecânico, às 11:22.</p>
+          </div>
+        </div>
+      </li>
+
+      <li class="passo">
+        <div class="hora">16:20</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Controlo de qualidade</h3>
+            <p>Antes de sair, o carro passa pela lista da tua oficina: apertos, níveis, bateria, teste de estrada. Sem aprovação, não há entrega.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Controlo de qualidade</div>
+            <ul>
+              <li><span>Aperto das rodas</span><span class="ok"><svg class="ico"><use href="#i-visto"/></svg>Feito</span></li>
+              <li><span>Bateria apertada</span><span class="ok"><svg class="ico"><use href="#i-visto"/></svg>Feito</span></li>
+              <li><span>Teste de estrada</span><span class="ok"><svg class="ico"><use href="#i-visto"/></svg>Feito</span></li>
+            </ul>
+            <span class="carimbo">Aprovado</span>
+          </div>
+        </div>
+      </li>
+
+      <li class="passo">
+        <div class="hora">17:40</div>
+        <div class="passo-grelha">
+          <div>
+            <h3 class="titulo-3">Entrega</h3>
+            <p>O cliente assina a entrega no ecrã. A garantia que a tua oficina dá fica escrita, com prazo e quilómetros. E ele leva o QR da página do carro.</p>
+          </div>
+          <div class="frag" aria-hidden="true">
+            <div class="frag-cab">Entrega</div>
+            <ul>
+              <li><span>Assinada pelo cliente</span><span>17:44</span></li>
+              <li><span>Garantia da mão-de-obra</span><span>30 dias ou 5 000 km</span></li>
+              <li><span>Página do carro</span><span>QR entregue</span></li>
+            </ul>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec" id="cliente">
+  <div class="wrap ppi-grelha">
+    <div>
+      <h2 class="titulo-2">Depois da entrega, o cliente continua a ver o carro dele.</h2>
+      <p class="lead" style="margin-top:14px">Cada carro tem uma página que o cliente abre com um QR ou um link, sem conta nem senha. Enquanto o carro está na oficina, vê em que passo vai. Depois, vê o que foi feito em cada visita, o que ficou por fazer e quando é o próximo serviço, e pode pedir uma marcação. A página não mostra preços.</p>
+      <p class="exemplo" data-exemplo="carro" hidden><a class="btn btn-linha" href="/c/exemplo" target="_blank" rel="noopener">Abrir a página de um carro de exemplo</a></p>
+    </div>
+    <div class="rel pag-carro" aria-hidden="true">
+      <div class="rel-cab">
+        <small>Oficina Exemplo</small>
+        <strong>ABC-123-MC</strong>
+        <span>Toyota Hilux · a página do seu carro</span>
+      </div>
+      <div class="rel-corpo">
+        <div class="pista"><i class="feito"></i><i class="feito"></i><i class="aqui"></i><i></i><i></i></div>
+        <p class="pista-txt"><small>Passo 3 de 5</small><b>Reparação</b></p>
+        <ul>
+          <li><i style="background:var(--indigo)"></i><span>Próximo serviço</span><small>18 de junho, ou aos 91 000 km.</small></li>
+          <li><i style="background:var(--ambar)"></i><span>Ficou por fazer</span><small>Trocar os discos da frente.</small></li>
+          <li><i style="background:var(--verde)"></i><span>Última visita</span><small>Óleo, filtros e suspensão. Garantia até 29 de janeiro.</small></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="inspecao">
+  <div class="wrap ppi-grelha">
+    <div>
+      <h2 class="titulo-2">Inspeção antes da compra, com relatório no telemóvel do cliente.</h2>
+      <p class="lead" style="margin-top:14px">O mecânico percorre o carro ponto a ponto, com fotografias. O cliente recebe um link com o resultado de cada ponto: bom, atenção ou mau. O relatório leva o nome e a cor da tua oficina.</p>
+      <p class="exemplo" data-exemplo="relatorio" hidden><a class="btn btn-linha" href="/r/exemplo" target="_blank" rel="noopener">Abrir um relatório de exemplo</a></p>
+    </div>
+    <div class="rel" aria-hidden="true">
+      <div class="rel-cab">
+        <small>Oficina Exemplo</small>
+        <strong>Relatório de inspeção</strong>
+        <span>Toyota Hilux 2.8, 2018</span>
+      </div>
+      <div class="rel-corpo">
+        <div class="semaforo"><i style="flex:58;background:var(--verde)"></i><i style="flex:6;background:var(--ambar)"></i><i style="flex:3;background:var(--vermelho)"></i></div>
+        <div class="contas-3">
+          <div class="c-bom"><b>58</b><span>bom</span></div>
+          <div class="c-ate"><b>6</b><span>atenção</span></div>
+          <div class="c-mau"><b>3</b><span>mau</span></div>
+        </div>
+        <ul>
+          <li><i style="background:var(--vermelho)"></i><span>Travões dianteiros</span><small>Pastilhas no limite; trocar antes de usar.</small></li>
+          <li><i style="background:var(--ambar)"></i><span>Pneus traseiros</span><small>3 mm de piso; trocar em breve.</small></li>
+          <li><i style="background:var(--verde)"></i><span>Motor e caixa</span><small>Sem fugas nem ruídos.</small></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec escura" id="dinheiro">
+  <div class="wrap escura-grelha">
+    <div>
+      <h2 class="titulo-2">O dinheiro, só o dono o vê.</h2>
+      <p class="lead" style="margin-top:14px">O gerente lança o que recebe e o que gasta. Os totais, as contas do mês, o IVA e os salários ficam só para o dono.</p>
+      <ul class="lista-certa">
+        <li>Lançamentos por carro e por departamento</li>
+        <li>O que falta receber e o que falta pagar</li>
+        <li>Folha de salários com faltas, adiantamentos e comissões</li>
+        <li>Resumo do mês em PDF e em Excel</li>
+      </ul>
+    </div>
+    <div class="mes" aria-hidden="true">
+      <div class="mes-cab"><strong>Contas de Novembro</strong><span>dados de exemplo</span></div>
+      <ul>
+        <li><span>Recebido</span><b>842 500 MT</b></li>
+        <li><span>Custos</span><b>311 200 MT</b></li>
+        <li><span>Salários</span><b>186 000 MT</b></li>
+        <li class="res"><span>Resultado</span><b>345 300 MT</b></li>
+      </ul>
+      <p>IVA a entregar: 61 900 MT</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="pecas">
+  <div class="wrap pecas-grelha">
+    <div>
+      <h2 class="titulo-2">Cada peça sabe para onde foi.</h2>
+      <p class="lead" style="margin-top:14px">Entradas de mercadoria, saídas para os carros e contagem. Quem tira uma peça diz para que carro é. Se vendes online, o mesmo stock alimenta a tua loja.</p>
+    </div>
+    <div class="frag" style="background:#fff;max-width:440px;justify-self:end;width:100%" aria-hidden="true">
+      <div class="frag-cab">Movimentos de hoje</div>
+      <ul class="mov">
+        <li><span class="sinal sai">−1</span><span>Sensor de ABS</span><span>11:22</span><small>Para o Hilux ABC 123 MC, pelo mecânico</small></li>
+        <li><span class="sinal sai">−4</span><span>Óleo 5W-30, litros</span><span>10:05</span><small>Para o Corolla ABD 456 MP, pelo mecânico</small></li>
+        <li><span class="sinal entra">+12</span><span>Filtro de óleo</span><span>09:40</span><small>Entrada de mercadoria, pelo gerente</small></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="sec origem" id="origem">
+  <div class="wrap origem-grelha">
+    <h2 class="titulo-2">Feito por quem tem uma oficina.</h2>
+    <div>
+      <p class="lead">O OficinaHub nasceu na Fuel Injection Technology, em Matola Rio. Fizemo-lo para a nossa própria oficina, e é com ele que recebemos, reparamos e entregamos carros todos os dias.</p>
+      <p class="lead">Cada ecrã desta página existe porque um dia nos fez falta.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec planos" id="planos">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Três planos. Pessoas ilimitadas em todos.</h2>
+      <p class="lead">O preço é por oficina e inclui o suporte pelo WhatsApp. Quanto mais gente da equipa usar, melhor funciona.</p>
+    </div>
+    <div class="planos-grelha">
+      <div class="plano">
+        <h3 class="plano-nome">Oficina</h3>
+        <p class="plano-para">O carro, da marcação à entrega.</p>
+        <div class="preco"><b>5 000 MT</b><span>por mês: cerca de 170 MT por dia</span></div>
+        <ul>
+          <li>Marcações</li>
+          <li>Entrada com fotografias e termos</li>
+          <li>Diagnóstico e orçamento</li>
+          <li>Controlo de qualidade</li>
+          <li>Entrega com assinatura</li>
+        </ul>
+        <a class="btn btn-linha" href="#contacto" data-plano="Oficina">Quero este</a>
+      </div>
+      <div class="plano meio">
+        <span class="etiqueta">O que recomendamos</span>
+        <h3 class="plano-nome">Controlo</h3>
+        <p class="plano-para">Mais as peças e o dinheiro.</p>
+        <div class="preco"><b>8 000 MT</b><span>por mês: cerca de 270 MT por dia</span></div>
+        <ul>
+          <li class="mais">Tudo do plano Oficina, e ainda:</li>
+          <li>Stock de peças</li>
+          <li>Lançamentos e contas do mês</li>
+          <li>IVA e extractos bancários</li>
+        </ul>
+        <a class="btn btn-tinta" href="#contacto" data-plano="Controlo">Quero este</a>
+      </div>
+      <div class="plano">
+        <h3 class="plano-nome">Completo</h3>
+        <p class="plano-para">A oficina toda na app.</p>
+        <div class="preco"><b>12 500 MT</b><span>por mês: cerca de 420 MT por dia</span></div>
+        <ul>
+          <li class="mais">Tudo do plano Controlo, e ainda:</li>
+          <li>Salários e comissões</li>
+          <li>Inspeção antes da compra, com relatório</li>
+        </ul>
+        <a class="btn btn-linha" href="#contacto" data-plano="Completo">Quero este</a>
+      </div>
+    </div>
+    <ul class="planos-notas">
+      <li><b>Arranque: 12 500 MT, uma só vez.</b>Configuramos tudo e passamos uma manhã de formação na tua oficina.</li>
+      <li><b>Paga-se ao trimestre.</b>Os preços não incluem IVA. Quem paga o ano adiantado paga dez meses.</li>
+      <li><b>Trinta dias para experimentar.</b>Se não te servir, devolvemos a mensalidade.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec" id="arranque">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Como se arranca.</h2>
+    </div>
+    <ol class="passos-3">
+      <li><h3 class="titulo-3">Conversa de quinze minutos</h3><p>Percebemos como a tua oficina trabalha e que plano te serve.</p></li>
+      <li><h3 class="titulo-3">Demonstração</h3><p>Vês a app a funcionar numa oficina de exemplo, no teu telemóvel.</p></li>
+      <li><h3 class="titulo-3">Uma manhã na tua oficina</h3><p>Deixamos tudo configurado e a equipa regista o primeiro carro connosco ao lado.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec conf" id="dados">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Os dados são da tua oficina.</h2>
+    </div>
+    <ul class="conf-grelha">
+      <li><h3 class="titulo-3">Separados</h3><p>Cada oficina está isolada das outras. Ninguém de fora vê os teus clientes nem as tuas contas, e isso inclui a oficina da Fuel Injection.</p></li>
+      <li><h3 class="titulo-3">Com perfis</h3><p>Cada pessoa vê só o que o perfil dela permite. O mecânico não vê preços; o gerente não vê totais.</p></li>
+      <li><h3 class="titulo-3">Com registo</h3><p>Fica escrito quem fez o quê, e quando.</p></li>
+      <li><h3 class="titulo-3">Teus</h3><p>Se um dia quiseres sair, entregamos-te os teus dados.</p></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec perg" id="perguntas">
+  <div class="wrap">
+    <div class="sec-cab">
+      <h2 class="titulo-2">Perguntas que nos fazem.</h2>
+    </div>
+    <div>
+      <details><summary>Preciso de computador?</summary><p>Não. O OficinaHub trabalha no telemóvel de cada pessoa da equipa. Também abre no computador, para quem preferir.</p></details>
+      <details><summary>E quando não há rede?</summary><p>A entrada do carro fica guardada no telemóvel e segue sozinha quando a rede voltar.</p></details>
+      <details><summary>Substitui o meu programa de facturação?</summary><p>Não. O OficinaHub organiza o trabalho, as peças e as contas da oficina. A factura continua a sair do teu programa de facturação.</p></details>
+      <details><summary>Quantas pessoas podem usar?</summary><p>As que quiseres. O preço é por oficina e cada pessoa entra com o perfil dela.</p></details>
+      <details><summary>O que está incluído no preço?</summary><p>A app para a equipa toda, o alojamento dos dados e das fotografias, as actualizações e o suporte pelo WhatsApp nos dias úteis. O arranque paga-se à parte, uma só vez.</p></details>
+      <details><summary>Quanto tempo demora a arrancar?</summary><p>Uma manhã na tua oficina. Nesse mesmo dia a equipa regista o primeiro carro.</p></details>
+      <details><summary>Tenho mais de um espaço. Como fica?</summary><p>O OficinaHub separa os carros por espaço e o dono vê todos. Diz-nos na conversa como tens os espaços organizados e acertamos o preço.</p></details>
+      <details><summary>Quem está por trás do OficinaHub?</summary><p>A Fuel Injection Technology, uma oficina de Matola Rio. Fizemos o OficinaHub para a nossa própria oficina e trabalhamos com ele todos os dias.</p></details>
+      <details><summary>A Fuel Injection vê os dados da minha oficina?</summary><p>Não. Cada oficina tem os dados separados das outras, e quem trabalha na oficina da Fuel Injection não os consegue abrir. A equipa do OficinaHub só lhes toca para te dar suporte, quando o pedes, e isso fica escrito no contrato.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="sec contacto" id="contacto">
+  <div class="wrap contacto-grelha">
+    <div>
+      <h2 class="titulo-2">Pede uma demonstração.</h2>
+      <p class="lead" style="margin-top:14px">Diz-nos quem és e como é a tua oficina. Respondemos pelo WhatsApp.</p>
+      <ul class="contacto-lado">
+        <li><strong>Quinze minutos de conversa</strong><span>Sem compromisso e sem instalar nada.</span></li>
+        <li><strong>Demonstração no teu telemóvel</strong><span>Com uma oficina de exemplo e dados inventados.</span></li>
+        <li class="contacto-directo"><strong>Ou fala já connosco</strong><span><a href="https://wa.me/258843030504" data-wa>WhatsApp 84 30 30 504</a></span><span><a href="mailto:heike.pinto@fuelinjectiontech.com">heike.pinto@fuelinjectiontech.com</a></span></li>
+      </ul>
+    </div>
+
+    <form class="form" id="pedido" novalidate>
+      <div class="campos">
+        <div class="campo"><label for="f-nome">O teu nome</label><input id="f-nome" name="nome" autocomplete="name" required><span class="erro">Escreve o teu nome.</span></div>
+        <div class="campo"><label for="f-oficina">Nome da oficina</label><input id="f-oficina" name="oficina" autocomplete="organization" required><span class="erro">Escreve o nome da oficina.</span></div>
+        <div class="campo"><label for="f-tel">Telemóvel com WhatsApp</label><input id="f-tel" name="telemovel" type="tel" inputmode="tel" autocomplete="tel" placeholder="84 123 4567" required><span class="erro">Escreve um número com 9 algarismos.</span></div>
+        <div class="campo"><label for="f-local">Cidade ou bairro</label><input id="f-local" name="local" autocomplete="address-level2"></div>
+        <div class="campo largo"><label for="f-pessoas">Quantas pessoas trabalham na oficina?</label>
+          <select id="f-pessoas" name="pessoas">
+            <option value="">Escolhe</option>
+            <option>1 a 3</option><option>4 a 8</option><option>9 a 15</option><option>Mais de 15</option>
+          </select>
+        </div>
+        <div class="campo largo"><label for="f-dor">O que mais te custa hoje? <small>(opcional)</small></label><textarea id="f-dor" name="dor"></textarea></div>
+      </div>
+      <input type="hidden" name="plano" id="f-plano" value="">
+      <div class="nao-preencher" aria-hidden="true"><label for="f-site">Deixa este campo vazio</label><input id="f-site" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn-wa" type="submit">Pedir demonstração</button>
+      <p class="nota">Usamos estes dados só para te contactar sobre o OficinaHub.</p>
+      <div class="feito-caixa" role="status" aria-live="polite">
+        <h3>Pedido pronto.</h3>
+        <p id="feito-texto">Vamos falar contigo pelo WhatsApp.</p>
+        <pre id="feito-msg"></pre>
+        <a class="btn btn-wa" id="feito-wa" href="#" target="_blank" rel="noopener" hidden>Enviar pelo WhatsApp</a>
+      </div>
+    </form>
+  </div>
+</section>
+
+</main>
+
+<footer class="rodape">
+  <div class="wrap">
+    <a class="marca" href="#" aria-label="OficinaHub by Fuel Injection, início"><svg aria-hidden="true"><use href="#i-marca"/></svg><span class="marca-txt">OficinaHub<small>by Fuel Injection</small></span></a>
+    <nav aria-label="Rodapé">
+      <a href="/?app=1">Entrar</a>
+      <a href="#contacto">Contacto</a>
+      <a href="#" data-por-fazer>Termos de serviço</a>
+      <a href="#" data-por-fazer>Privacidade</a>
+    </nav>
+    <p>Gestão de oficinas, pela Fuel Injection Technology. Matola Rio, Moçambique.</p>
+    <p class="rodape-contactos"><a href="https://wa.me/258843030504" data-wa>WhatsApp 84 30 30 504</a><a href="mailto:heike.pinto@fuelinjectiontech.com">heike.pinto@fuelinjectiontech.com</a></p>
+  </div>
+</footer>
+
+<div class="barra">
+  <a class="btn btn-wa" href="#contacto" data-wa><svg class="ico" aria-hidden="true"><use href="#i-conversa"/></svg>WhatsApp</a>
+  <a class="btn btn-tinta" href="#contacto">Demonstração</a>
+</div>
+
+<script type="module" src="/src/site.ts"></script>
+</body>
+</html>

@@ -1,5 +1,17 @@
 {
+  "redirects": [
+    {
+      "source": "/",
+      "missing": [
+        { "type": "cookie", "key": "oh_app" },
+        { "type": "query", "key": "app" }
+      ],
+      "destination": "/site",
+      "permanent": false
+    }
+  ],
   "rewrites": [
+    { "source": "/site", "destination": "/site.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
