@@ -2957,9 +2957,64 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible { outline: 2px
 .stk-saida-3 span, .stk-saida-2 span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .stk-saida-4 { margin-top: 5px; font-size: 12px; color: var(--ink-2); }
 .stk-saida-pq { margin-top: 6px; font-size: 13px; font-weight: 600; color: #B4690E; }
+.stk-saida-nf { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+/* (v137) Revisões a chegar: lembrar o cliente */
+.revisoes .page-head { flex-direction: column; align-items: flex-start; gap: 2px; margin-bottom: 12px; }
+.rv-como { margin: 2px 0 12px; color: var(--ink-2); }
+.rv-lista { display: flex; flex-direction: column; gap: 10px; }
+.rv-card { border: 1px solid var(--line); border-radius: 14px; background: var(--s2); padding: 14px; }
+.rv-card.feito { background: transparent; }
+.rv-1 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rv-carro { margin-top: 2px; font-size: 13.5px; color: var(--ink-2); }
+.rv-falta { flex-shrink: 0; margin-left: auto; white-space: nowrap; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 10px; background: var(--s1); color: var(--ink-2); border: 1px solid var(--line); }
+.rv-falta.esp { color: var(--ink); border-color: var(--line-2); }
+.rv-falta.mal { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
+@media (prefers-color-scheme: dark) { .rv-falta.mal { color: #FDA29B; } }
+.rv-quem { margin-top: 10px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.rv-quando { margin-top: 6px; font-size: 14.5px; }
+.rv-porque, .rv-ultima { margin-top: 3px; font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+.rv-msg { margin-top: 10px; font-size: 13px; }
+.rv-msg summary { cursor: pointer; color: var(--ink-2); min-height: 32px; display: flex; align-items: center; }
+.rv-msg p { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--s1); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.rv-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.rv-acoes .btn-sm, .rv-feito .btn-sm { min-height: 44px; text-decoration: none; }
+.rv-acoes .btn-ghost, .rv-feito .btn-ghost { border: 1px solid var(--line-2); color: var(--ink); }
+.rv-feito { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); }
+.rv-feito i { color: #1E8E4E; }
+.rv-semwa { margin: 8px 0 0; }
+.regra-lembrete .lemb-msg { width: 100%; min-height: 110px; }
+.regra-lembrete .lemb-chaves { font-size: 12.5px; color: var(--ink-2); line-height: 1.45; }
+.regra-lembrete .lemb-dias { width: 76px; }
+/* (v137) Equipa: os utilizadores combinados para a oficina */
+.eq-lugares.cheio { color: #92400E; font-weight: 600; }
+.eq-cheio { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--s2); font-size: 14px; color: var(--ink); }
+.eq-cheio i { margin-top: 2px; color: #92400E; }
+@media (prefers-color-scheme: dark) { .eq-lugares.cheio, .eq-cheio i { color: #FDBA74; } }
+.adm-lug-form input, .adm-lug-nova { max-width: 220px; }
 .stk-est { flex-shrink: 0; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: var(--s1); color: var(--ink-2); border: 1px solid var(--line); }
 .stk-est.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
 .stk-est.mal { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-line); }
+/* (v136) a previsão da próxima revisão, por cima dos campos do próximo serviço */
+.gc-prev { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--s1); }
+.gc-prev-t { display: flex; gap: 8px; margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.gc-prev-t > i { flex-shrink: 0; margin-top: 2px; font-size: 18px; color: var(--ink-2); }
+.gc-prev-d { margin: 6px 0 0 26px; font-size: 12.5px; color: var(--ink-2); }
+.gc-prev-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0 26px; }
+.gc-prev-usar { min-height: 42px; border: 1px solid var(--line-2); background: var(--s2); }
+.gc-prev-quem { flex: 1 1 180px; font-size: 12.5px; color: var(--ink-2); }
+.gc-prev-nota { display: flex; gap: 8px; margin: 14px 0 4px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.gc-prev-nota > i { flex-shrink: 0; margin-top: 1px; font-size: 17px; }
+.gc-prev-velho { color: #8A4B08; }
+@media (prefers-color-scheme: dark) { .gc-prev-velho { color: #FCD34D; } }
+/* (v136) «Peças nos carros»: a procura, a origem da peça, o Excel e os atalhos do artigo e do carro */
+/* (v136) «Peças nos carros»: no telemóvel o título e a frase não cabem lado a lado; a frase vai por baixo do título */
+.stk-saidas .page-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+.stk-saidas-q { margin-bottom: 10px; }
+.stk-saidas-origem { margin-top: -4px; }
+.stk-saida-n.fixo { cursor: default; display: inline-flex; align-items: center; }
+.stk-saidas-exp { margin: 0 0 14px; }
+.stk-saidas-exp > .btn-ghost { min-height: 44px; border: 1px solid var(--line-2); }
+.stk-ver-pecas, .os-ver-pecas { margin-top: 12px; min-height: 44px; border: 1px solid var(--line-2); }
 /* as peças de um serviço, no carro */
 .svc-pecas { margin-top: 10px; }
 .svc-pecas-l { list-style: none; margin: 0 0 4px; padding: 0; border-top: 1px solid var(--line); }

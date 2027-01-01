@@ -124,6 +124,8 @@ const NEED_TXT: Record<string, { um: string; varios: string; tom: string; sub?: 
   handover_problems: { um: 'Levantamento com problemas', varios: 'Levantamentos com problemas', tom: 'amber', sub: 'Voltaram de um fornecedor com alguma coisa por resolver' },
   // (v133) encomendas da loja online por preparar, peças a voltar, e prontas há uma semana ou mais sem ninguém as vir buscar
   shop_orders: { um: 'Encomenda da loja para tratar', varios: 'Encomendas da loja para tratar', tom: 'blue', sub: 'Por preparar ou a voltar' },
+  // (v137) carros cuja próxima revisão está a chegar ou já passou, e cujo cliente ainda não foi lembrado
+  service_reminders: { um: 'Revisão a chegar', varios: 'Revisões a chegar', tom: 'blue', sub: 'Clientes por lembrar' },
 }
 const nomeCarro = (c: any) => [c.brand, c.model].filter(Boolean).join(' ') || c.plate || 'Carro'
 const MOTIVOS_PARADO = ['À espera de peça', 'À espera do cliente', 'À espera de pagamento', 'Trabalho demorado', 'Outro']
@@ -236,6 +238,7 @@ function Hoje({ data, nome, oficina, onOpenCar, onList, onGo, onReload, aviso, g
     if (n.key === 'stock') return onGo('stock')
     if (n.key === 'shop_orders') return onGo('stock-orders')
     if (n.key === 'bookings') return onGo('bookings')
+    if (n.key === 'service_reminders') return onGo('reminders')
     if (n.key === 'drafts') return onList('draft')
     if (n.key === 'mine') return um ? onOpenCar(um) : onList('working')
     if (n.key === 'outside') return um ? onOpenCar(um) : onList('outside')
@@ -459,7 +462,7 @@ function Shell() {
     ler(); const t = setInterval(ler, 5 * 60_000)
     return () => clearInterval(t)
   }, [])
-  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings' | 'stock'>('home')
+  const [view, setView] = useState<'home' | 'reception' | 'list' | 'tasks' | 'detail' | 'bookings' | 'reminders' | 'os' | 'authorizations' | 'errorlogs' | 'sign' | 'password' | 'complete' | 'queue' | 'servicetypes' | 'ppi' | 'ppi-list' | 'updates' | 'ppi-model' | 'suppliers' | 'qcqueue' | 'admin' | 'quickbooking' | 'leads' | 'lancar' | 'gestao' | 'extractos' | 'salarios' | 'ano' | 'team' | 'settings' | 'stock'>('home')
   const [resumeDraftId, setResumeDraftId] = useState<string | undefined>(undefined)
   const [leadPrefill, setLeadPrefill] = useState<any>(undefined)   // dados da marcação rápida + modo
   const [listFilter, setListFilter] = useState<ListFilter>('all')
@@ -467,7 +470,7 @@ function Shell() {
   const [osId, setOsId] = useState<string | undefined>(undefined)
   const [ppiJoId, setPpiJoId] = useState<string | null>(null)
   const [ppiReturnTo, setPpiReturnTo] = useState<'list' | 'ppi-list'>('list')
-  const [osReturnTo, setOsReturnTo] = useState<'list' | 'authorizations' | 'detail' | 'qcqueue' | 'gestao' | 'home' | 'stock'>('list')
+  const [osReturnTo, setOsReturnTo] = useState<'list' | 'authorizations' | 'detail' | 'qcqueue' | 'gestao' | 'home' | 'stock' | 'reminders'>('list')
   const [ledgerEdit, setLedgerEdit] = useState<any>(undefined)   // lançamento aberto a partir do painel
   const [ledgerAnual, setLedgerAnual] = useState(false)          // Lançar aberto para uma conta anual (vindo dos custos fixos)
   const [ledgerBack, setLedgerBack] = useState<'home' | 'gestao'>('home')
@@ -550,6 +553,7 @@ function Shell() {
   const nagAberto = insistir && !nagVisto && !novidades && !['reception', 'sign', 'complete', 'ppi', 'os'].includes(view)
   const pendLedger = (today?.needs || []).find((n: any) => n.key === 'ledger')?.count || 0
   const encPorTratar = (today?.needs || []).find((n: any) => n.key === 'shop_orders')?.count || 0      // (v133) encomendas da loja por tratar
+  const porLembrar = (today?.needs || []).find((n: any) => n.key === 'service_reminders')?.count || 0   // (v137) revisões a chegar por lembrar
   const nav = (v: string, label: string, icon: string, count?: number, badge = false) => ({
     v, label, icon, count, badge,
   })
@@ -561,6 +565,7 @@ function Shell() {
       authCount > 0 && canDo('os:manage') && nav('authorizations', 'Autorizações', 'ti-clipboard-check', authCount, true),
       qcCount > 0 && canDo('qc:approve') && nav('qcqueue', 'Controlo de qualidade', 'ti-shield-check', qcCount, true),
       canDo('reception:create') && nav('bookings', 'Marcações', 'ti-calendar-event', bookingCount || undefined, bookingCount > 0),
+      canDo('reception:create') && !servidorAntesDe(137) && nav('reminders', 'Revisões a chegar', 'ti-bell-ringing', porLembrar || undefined, porLembrar > 0),
       nav('tasks', 'Tarefas', 'ti-checklist'),
       canDo('stock:read') && nav('stock', 'Stock', 'ti-packages', encPorTratar || undefined, encPorTratar > 0),
       canDo('reception:read') && nav('ppi-list', 'Inspeções PPI', 'ti-clipboard-list'),
@@ -600,7 +605,7 @@ function Shell() {
   const novaEntrada = () => { setResumeDraftId(undefined); setLeadPrefill(undefined); setView('reception'); setNavOpen(false) }
   // Ecrãs "de topo": têm a barra de baixo no telemóvel. Os outros (carro,
   // entrada, assinatura…) são tarefas — têm o seu próprio "voltar".
-  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'ano', 'extractos', 'salarios', 'bookings', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
+  const TOPO = ['home', 'list', 'tasks', 'lancar', 'gestao', 'ano', 'extractos', 'salarios', 'bookings', 'reminders', 'ppi-list', 'authorizations', 'qcqueue', 'updates',
     'suppliers', 'servicetypes', 'ppi-model', 'admin', 'errorlogs', 'password', 'team', 'settings', 'stock']
   const eTopo = TOPO.includes(view)
 
@@ -734,8 +739,10 @@ function Shell() {
       {view === 'bookings' && <Bookings onResume={(id: string) => { setLeadPrefill(undefined); setResumeDraftId(id); setView('reception') }}
         onStart={(lead: any, mode: string) => { setResumeDraftId(undefined); setLeadPrefill({ ...lead, mode }); setView('reception') }} />}
       {view === 'os' && osId && <OrderService joId={osId} onBack={() => setView(osReturnTo)} myId={user?.id || ''} isOwner={isOwner}
-        onOpenEntry={(id: string) => { setDetailId(id); setView('detail') }} />}
+        onOpenEntry={(id: string) => { setDetailId(id); setView('detail') }}
+        onPecas={(placa: string) => { stockVista.current = { modo: 'saidas', pecas: { q: placa, dias: 'all', origem: 'all' } }; setView('stock'); window.scrollTo(0, 0) }} />}
       {view === 'authorizations' && <Authorizations onBack={() => setView('home')} onOpen={(id: string) => { setOsId(id); setOsReturnTo('authorizations'); setView('os') }} />}
+      {view === 'reminders' && canDo('reception:create') && <RevisoesAChegar onOpenCar={(id: string) => { setOsId(id); setOsReturnTo('reminders'); setView('os') }} />}
       {view === 'sign' && signId && <CompleteSignature joId={signId} onBack={() => setView('list')} onDone={() => { setSignId(undefined); setView('list') }} />}
       {view === 'complete' && completeId && <CompleteEntry joId={completeId} onBack={() => setView('list')} onDone={() => { setCompleteId(undefined); setView('list') }} />}
       {view === 'queue' && <SyncQueue onBack={() => setView('home')} srv={srv} />}
@@ -3343,6 +3350,7 @@ function ServiceTypes({ onBack }: { onBack: () => void }) {
   // (v134) as duas marcas que até aqui se adivinhavam pelo nome do tipo
   const [nivelPpi, setNivelPpi] = useState<'' | 'basic' | 'standard' | 'premium'>('')   // é uma inspeção antes da compra, e de que nível
   const [aviso, setAviso] = useState(false)          // pede o aviso de serviço especial na assinatura
+  const [revisao, setRevisao] = useState(false)      // (v136) conta como revisão: é por estes serviços que se prevê a próxima
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
   const [accompFor, setAccompFor] = useState<string | null>(null)
@@ -3351,10 +3359,12 @@ function ServiceTypes({ onBack }: { onBack: () => void }) {
   useEffect(() => { load() }, [])
   // um servidor anterior ao v134 ainda não conhece as marcas: não se mostram nem se mandam
   const comMarcas = types.some(t => t.ppi_level !== undefined)
+  // (v136) a marca «conta como revisão» só existe com o servidor do v136 e a migration 0108
+  const comRevisao = types.some(t => t.counts_as_service !== undefined)
 
-  const openNew = () => { setEditing({}); setName(''); setPresence('leaves'); setAllowQuick(false); setDirecto(false); setNivelPpi(''); setAviso(false) }
-  const openEdit = (t: any) => { setEditing(t); setName(t.name); setPresence(t.client_presence); setAllowQuick(!!t.allows_quick_entry); setDirecto(!!t.skips_diagnosis); setNivelPpi(t.ppi_level || ''); setAviso(!!t.special_notice) }
-  const close = () => { setEditing(null); setName(''); setPresence('leaves'); setAllowQuick(false); setDirecto(false); setNivelPpi(''); setAviso(false) }
+  const openNew = () => { setEditing({}); setName(''); setPresence('leaves'); setAllowQuick(false); setDirecto(false); setNivelPpi(''); setAviso(false); setRevisao(false) }
+  const openEdit = (t: any) => { setEditing(t); setName(t.name); setPresence(t.client_presence); setAllowQuick(!!t.allows_quick_entry); setDirecto(!!t.skips_diagnosis); setNivelPpi(t.ppi_level || ''); setAviso(!!t.special_notice); setRevisao(!!t.counts_as_service) }
+  const close = () => { setEditing(null); setName(''); setPresence('leaves'); setAllowQuick(false); setDirecto(false); setNivelPpi(''); setAviso(false); setRevisao(false) }
 
   const save = async () => {
     if (name.trim().length < 2) return
@@ -3362,6 +3372,7 @@ function ServiceTypes({ onBack }: { onBack: () => void }) {
     try {
       const corpo: any = { name, clientPresence: presence, allowsQuickEntry: allowQuick, skipsDiagnosis: directo }
       if (comMarcas || !types.length) { corpo.ppiLevel = nivelPpi || null; corpo.specialNotice = aviso }
+      if (comRevisao) corpo.countsAsService = revisao && !nivelPpi
       if (editing.id) await api(`/api/v1/service-types/${editing.id}`, { method: 'PATCH', body: JSON.stringify(corpo) })
       else await api('/api/v1/service-types', { method: 'POST', body: JSON.stringify(corpo) })
       close(); await load()
@@ -3428,6 +3439,16 @@ function ServiceTypes({ onBack }: { onBack: () => void }) {
               <p className="hint" style={{ marginTop: 6 }}>Para serviços com condições próprias (uma reprogramação, por exemplo). À assinatura, o cliente lê o aviso e aceita-o num visto à parte. O texto do aviso escreve-se em Definições → Termos.</p>
             </>
           )}
+          {comRevisao && !nivelPpi && (
+            <>
+              <label className="fl" style={{ marginTop: 14 }}>Próxima revisão</label>
+              <button className={`chk st-revisao ${revisao ? 'on' : ''}`} role="switch" aria-checked={revisao} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={() => setRevisao(!revisao)}>
+                <span className="chk-box">{revisao && <i className="ti ti-check" aria-hidden="true"></i>}</span>
+                Conta como revisão
+              </button>
+              <p className="hint" style={{ marginTop: 6 }}>Marca os serviços de manutenção que o cliente repete (a revisão, a mudança de óleo). É por eles que a aplicação sabe quando foi a última revisão de cada carro e, depois de duas, lembra a seguinte: na página do cliente e na lista «Revisões a chegar».</p>
+            </>
+          )}
 
           <div className="rec-nav">
             <button className="btn-ghost" onClick={close}>Cancelar</button>
@@ -3452,7 +3473,7 @@ function ServiceTypes({ onBack }: { onBack: () => void }) {
                 <div className="stype-row">
                 <div className="stype-main" onClick={() => openEdit(t)}>
                   <div className="stype-name">{t.name}{!t.active && <span className="stype-off-tag">desactivado</span>}</div>
-                  <div className="stype-sub">Por omissão: {t.client_presence === 'waits' ? 'cliente espera' : 'deixa o carro'}{t.allows_quick_entry ? ' · permite rápida' : ' · entrada completa'}{t.skips_diagnosis ? ' · directo, sem diagnóstico' : ''}{t.ppi_level ? ` · inspeção ${({ basic: 'Básico', standard: 'Standard', premium: 'Premium' } as any)[t.ppi_level] || ''}` : ''}{t.special_notice ? ' · pede aviso' : ''}</div>
+                  <div className="stype-sub">Por omissão: {t.client_presence === 'waits' ? 'cliente espera' : 'deixa o carro'}{t.allows_quick_entry ? ' · permite rápida' : ' · entrada completa'}{t.skips_diagnosis ? ' · directo, sem diagnóstico' : ''}{t.counts_as_service ? ' · conta como revisão' : ''}{t.ppi_level ? ` · inspeção ${({ basic: 'Básico', standard: 'Standard', premium: 'Premium' } as any)[t.ppi_level] || ''}` : ''}{t.special_notice ? ' · pede aviso' : ''}</div>
                 </div>
                 <button className="btn-ghost btn-sm" onClick={() => setAccompFor(accompFor === t.id ? null : t.id)} title="O que costuma vir com este serviço">
                   <i className="ti ti-list-details" aria-hidden="true"></i>
@@ -5292,8 +5313,15 @@ const gcProximo = (ns: any): string => {
   return [partes, ns.note].filter(Boolean).join(' · ')
 }
 
-function GcCampos({ v, set, sugestoes, idp, jaHa }: { v: GcValores; set: (n: GcValores) => void; sugestoes: string[]; idp: string; jaHa?: any }) {
+// (v136) `prev` é o que o servidor diz da próxima revisão: a previsão pela história do carro (uma sugestão, com «Usar»), se o
+// cliente a vê quando os campos ficam em branco, e se o que aqui está escrito já foi cumprido por uma revisão mais recente.
+const gcMil = (n: any) => new Intl.NumberFormat('de-DE').format(Number(n))
+function GcCampos({ v, set, sugestoes, idp, jaHa, prev }: { v: GcValores; set: (n: GcValores) => void; sugestoes: string[]; idp: string; jaHa?: any
+  prev?: { forecast?: any; on?: boolean | null; outdated?: boolean; revisions?: number | null } }) {
   const tem = (t: string) => v.novas.some(n => n.toLowerCase() === t.trim().toLowerCase())
+  const fc = prev?.forecast?.date ? prev.forecast : null
+  const usada = !!fc && v.nsDate === fc.date && (fc.km == null || v.nsKm === String(fc.km))
+  const emBranco = !v.nsDate && !v.nsKm && !v.nsNote.trim()
   const junta = (t: string) => { const x = t.trim().slice(0, 200); if (x.length < 2) return; set({ ...v, novas: tem(x) ? v.novas : [...v.novas, x], rascunho: '' }) }
   const livres = sugestoes.filter(s => !tem(s))
   return (
@@ -5317,6 +5345,24 @@ function GcCampos({ v, set, sugestoes, idp, jaHa }: { v: GcValores; set: (n: GcV
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); junta(v.rascunho) } }} placeholder="ex.: Trocar os discos da frente" />
         <button type="button" className="btn-ghost gc-junta-b" disabled={v.rascunho.trim().length < 2} onClick={() => junta(v.rascunho)}>Acrescentar</button>
       </div>
+      {prev?.outdated && !emBranco && (
+        <p className="gc-prev-nota gc-prev-velho" role="note"><i className="ti ti-info-circle" aria-hidden="true"></i> O próximo serviço que aqui está foi escrito antes da última revisão deste carro: o cliente já não o vê. Escreve o novo, ou apaga os campos.</p>
+      )}
+      {fc && (
+        <div className="gc-prev" role="group" aria-label="Sugestão da próxima revisão">
+          <p className="gc-prev-t"><i className="ti ti-calendar-stats" aria-hidden="true"></i> <span>Pela média das revisões deste carro, a próxima deve ser por volta de <strong>{dataPt(fc.date)}</strong>{fc.km != null ? <>, perto dos <strong>{gcMil(fc.km)} km</strong></> : null}.</span></p>
+          <p className="gc-prev-d">{fc.revisions === 2 ? 'Duas revisões' : `${fc.revisions} revisões`} deste cliente{fc.intervalKm ? `, a cada ${gcMil(Math.round(fc.intervalKm / 100) * 100)} km` : ''}{fc.kmPerMonth ? `; o carro anda cerca de ${gcMil(fc.kmPerMonth)} km por mês` : ''}.</p>
+          <div className="gc-prev-a">
+            <button type="button" className="btn-ghost btn-sm gc-prev-usar" disabled={usada} onClick={() => set({ ...v, nsDate: fc.date, nsKm: fc.km != null ? String(fc.km) : v.nsKm, nsNote: v.nsNote.trim() ? v.nsNote : 'Revisão' })}>{usada ? 'Está escrita em baixo' : 'Usar esta sugestão'}</button>
+            <span className="gc-prev-quem">{prev?.on === false ? 'O lembrete está desligado nas Definições: com os campos em branco, o cliente não vê próximo serviço nenhum.'
+              : fc.km != null ? `Com os campos em branco, o cliente vê um lembrete: «perto dos ${gcMil(fc.km)} km», e que veja os quilómetros do carro. Sem data certa.`
+              : 'Com os campos em branco, o cliente vê um lembrete com o mês, dito como média.'}</span>
+          </div>
+        </div>
+      )}
+      {!fc && prev?.revisions === 1 && emBranco && (
+        <p className="gc-prev-nota" role="note"><i className="ti ti-calendar-stats" aria-hidden="true"></i> Este carro tem uma revisão registada. Depois da segunda, a aplicação passa a lembrar a próxima.</p>
+      )}
       <div className="gc-prox">
         <div><label className="fl" htmlFor={`${idp}-dt`}>Próximo serviço: data</label>
           <input id={`${idp}-dt`} className="gc-dt" type="date" value={v.nsDate} onChange={e => set({ ...v, nsDate: e.target.value })} /></div>
@@ -5461,7 +5507,8 @@ function PaginaCliente({ joId, onClose, onChanged }: { joId: string; onClose: ()
             <div className="sec-title gc-sec">O que a oficina escreve para o cliente</div>
             {d.canEdit ? (
               <>
-                <GcCampos v={v} set={setV} sugestoes={d.suggestions || []} idp={`gc-${joId}`} jaHa={listaRecs} />
+                <GcCampos v={v} set={setV} sugestoes={d.suggestions || []} idp={`gc-${joId}`} jaHa={listaRecs}
+                  prev={{ forecast: d.forecast, on: d.forecastOn, outdated: d.nextService?.outdated, revisions: d.revisions }} />
                 <div className="rec-nav gc-rodape">
                   {d.canRotate ? <button className="btn-ghost danger gc-trocar" disabled={busy} onClick={trocar}>Trocar o link</button> : <span />}
                   <button className="btn-primary gc-guardar" disabled={busy || !corpo} onClick={guardar}>Guardar</button>
@@ -5646,7 +5693,8 @@ function QCPanel({ joId, say, onDelivered, onChanged, trava }: { joId: string; s
                 <div className="gc-entrega">
                   <div className="gc-entrega-t"><i className="ti ti-qrcode" aria-hidden="true"></i> Para o cliente</div>
                   <p className="hint">Aparece na página do carro, que o cliente abre pelo QR ou pelo link. Não leva preços. Podes deixar em branco e escrever depois.</p>
-                  <GcCampos v={pcv} set={setPcv} sugestoes={pc.suggestions || []} idp={`gce-${joId}`} />
+                  <GcCampos v={pcv} set={setPcv} sugestoes={pc.suggestions || []} idp={`gce-${joId}`}
+                    prev={{ forecast: pc.forecast, on: pc.forecastOn, outdated: pc.nextService?.outdated, revisions: pc.revisions }} />
                 </div>
               )}
               <label className="fl" style={{ marginTop: 12 }}>Quem levanta o carro (se não for o cliente)</label>
@@ -9939,7 +9987,7 @@ const FUSOS: [string, string][] = [
   ['Africa/Bissau', 'Guiné-Bissau (Bissau)'], ['Africa/Sao_Tome', 'São Tomé e Príncipe'], ['Europe/Lisbon', 'Portugal (Lisboa)'],
   ['America/Sao_Paulo', 'Brasil (São Paulo)'], ['Asia/Dili', 'Timor-Leste (Díli)'],
 ]
-const OFICINA_NOVA = { name: '', slug: '', vatRate: '16', brandColor: '#4F46E5', nuit: '', phone: '', ownerName: '', ownerEmail: '', ownerPassword: '', timezone: 'Africa/Maputo' }
+const OFICINA_NOVA = { name: '', slug: '', vatRate: '16', brandColor: '#4F46E5', nuit: '', phone: '', ownerName: '', ownerEmail: '', ownerPassword: '', timezone: 'Africa/Maputo', userLimit: '' }
 
 // (v135) A oficina de exemplo: para as demonstrações, e para os dois exemplos que o site mostra. Só o fornecedor.
 function AdminExemplo({ onMudou }: { onMudou: () => void }) {
@@ -10083,6 +10131,9 @@ function AdminWorkshops({ onBack }: { onBack: () => void }) {
   const [senha, setSenha] = useState('')
   const [aMexer, setAMexer] = useState<string | null>(null)
   const [ask, setAsk] = useState<any>(null)
+  // (v137) o número de utilizadores combinado para cada oficina (vazio = sem limite)
+  const [lugaresDe, setLugaresDe] = useState<string | null>(null)
+  const [lugares, setLugares] = useState('')
 
   const load = () => { setLoading(true); api('/api/v1/admin/workshops').then(r => { setList(r.data || []); setMinha(r.mine || null) }).catch(() => {}).finally(() => setLoading(false)) }
   useEffect(load, [])
@@ -10102,6 +10153,7 @@ function AdminWorkshops({ onBack }: { onBack: () => void }) {
         brandColor: f.brandColor, nuit: f.nuit || null, phone: f.phone || null,
         ownerName: f.ownerName.trim(), ownerEmail: f.ownerEmail.trim(), ownerPassword: f.ownerPassword,
         ...(novo ? { timezone: f.timezone } : {}),
+        ...(!servidorAntesDe(137) && String(f.userLimit).trim() ? { userLimit: parseInt(f.userLimit, 10) } : {}),
       }) })
       setMsg({ kind: 'ok', text: r?.mustChangePassword
         ? `Oficina «${f.name.trim()}» criada. Dá ao dono o email e a senha provisória: ao entrar, ele escolhe a sua. Os termos gerais ficaram em rascunho, à espera de que ele os reveja e ponha em vigor.`
@@ -10120,6 +10172,21 @@ function AdminWorkshops({ onBack }: { onBack: () => void }) {
       setMsg({ kind: 'ok', text: active ? `«${w.name}» voltou a estar ligada.` : `«${w.name}» ficou desligada.` })
       load()
     } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível mudar o estado da oficina.' }) }
+    finally { setAMexer(null) }
+  }
+
+  // (v137) Quantos utilizadores a oficina pode ter. Vazio = sem limite. O limite só impede criar ou reactivar acessos.
+  const guardarLugares = async (w: any, valor: string) => {
+    const n = valor.trim() === '' ? null : parseInt(valor, 10)
+    if (n !== null && (!Number.isInteger(n) || n < 1 || n > 500)) { setMsg({ kind: 'err', text: 'Escreve um número de utilizadores entre 1 e 500, ou deixa vazio para não haver limite.' }); return }
+    setAMexer(w.id); setMsg(null)
+    try {
+      const r = await api(`/api/v1/admin/workshops/${w.id}/user-limit`, { method: 'POST', body: JSON.stringify({ userLimit: n }) })
+      const oc = r?.activeUsers ?? w.active_users
+      setMsg({ kind: 'ok', text: n === null ? `«${w.name}» fica sem limite de utilizadores.`
+        : `«${w.name}» fica com ${n} ${n === 1 ? 'utilizador' : 'utilizadores'} (${oc} ${oc === 1 ? 'ocupado' : 'ocupados'}).${oc > n ? ' Quem já lá está continua a entrar; só não se criam acessos novos.' : ''}` })
+      setLugaresDe(null); setLugares(''); load()
+    } catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível guardar o número de utilizadores.' }) }
     finally { setAMexer(null) }
   }
 
@@ -10183,6 +10250,13 @@ function AdminWorkshops({ onBack }: { onBack: () => void }) {
               <p className="hint" style={{ marginTop: 4 }}>As datas e horas dos documentos saem na hora da oficina.</p>
             </>
           )}
+          {!servidorAntesDe(137) && (
+            <>
+              <label className="fl" style={{ marginTop: 10 }} htmlFor="adm-lug-nova">Utilizadores combinados (opcional)</label>
+              <input id="adm-lug-nova" className="adm-lug-nova" inputMode="numeric" value={f.userLimit} onChange={e => setF({ ...f, userLimit: e.target.value.replace(/\D/g, '').slice(0, 3) })} placeholder="vazio = sem limite" />
+              <p className="hint" style={{ marginTop: 4 }}>O dono conta como um. Com o número cheio, a oficina não consegue criar mais acessos; quem já trabalha continua a entrar.</p>
+            </>
+          )}
 
           <div className="det-section-title">Dono da oficina</div>
           <label className="fl">Nome</label>
@@ -10209,22 +10283,41 @@ function AdminWorkshops({ onBack }: { onBack: () => void }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="h">{w.name}{!w.active && <span className="stype-off-tag"> desligada</span>}{w.id === minha && <span className="stype-off-tag"> a tua</span>}</div>
-                  <div className="sub">{w.slug} · {w.users} utilizador{String(w.users) === '1' ? '' : 'es'}{w.owner_name ? ` · ${w.owner_name}` : ''}</div>
+                  <div className="sub adm-util">{w.slug} · {w.active_users === undefined ? `${w.users} utilizador${String(w.users) === '1' ? '' : 'es'}`
+                    : w.user_limit != null ? `${w.active_users} de ${w.user_limit} ${w.user_limit === 1 ? 'utilizador' : 'utilizadores'}`
+                    : `${w.active_users} ${w.active_users === 1 ? 'utilizador activo' : 'utilizadores activos'}`}{w.owner_name ? ` · ${w.owner_name}` : ''}</div>
                   {w.owner_email && <div className="sub adm-email">{w.owner_email}</div>}
                 </div>
                 <span className="pill i">{w.currency}</span>
               </div>
-              {novo && w.id !== minha && (
+              {novo && (w.id !== minha || (w.user_limit !== undefined && !servidorAntesDe(137))) && (
                 <div className="adm-accoes">
-                  <button className="btn-ghost btn-sm adm-senha" disabled={aMexer === w.id} onClick={() => { setSenhaDe(senhaDe === w.id ? null : w.id); setSenha(''); setMsg(null) }}>
+                  {/* (v137) o número de utilizadores combinado: para todas as oficinas, a de quem está na consola incluída */}
+                  {w.user_limit !== undefined && !servidorAntesDe(137) && (
+                    <button className="btn-ghost btn-sm adm-lugares" disabled={aMexer === w.id} onClick={() => { setLugaresDe(lugaresDe === w.id ? null : w.id); setLugares(w.user_limit != null ? String(w.user_limit) : ''); setSenhaDe(null); setMsg(null) }}>
+                      <i className="ti ti-users" aria-hidden="true"></i> {w.user_limit != null ? `Utilizadores: ${w.user_limit}` : 'Utilizadores: sem limite'}
+                    </button>
+                  )}
+                  {w.id !== minha && <button className="btn-ghost btn-sm adm-senha" disabled={aMexer === w.id} onClick={() => { setSenhaDe(senhaDe === w.id ? null : w.id); setSenha(''); setLugaresDe(null); setMsg(null) }}>
                     <i className="ti ti-key" aria-hidden="true"></i> Dar senha nova ao dono
-                  </button>
-                  <button className={`btn-ghost btn-sm adm-ligar ${w.active ? 'danger' : ''}`} disabled={aMexer === w.id}
+                  </button>}
+                  {w.id !== minha && <button className={`btn-ghost btn-sm adm-ligar ${w.active ? 'danger' : ''}`} disabled={aMexer === w.id}
                     onClick={() => w.active
                       ? setAsk({ text: `Desligar «${w.name}»?`, detail: 'Ninguém desta oficina consegue entrar enquanto estiver desligada, e quem lá estiver a trabalhar fica sem sessão. Os dados ficam todos guardados e podes voltar a ligá-la.', danger: true, yes: 'Desligar', run: () => ligar(w, false) })
                       : ligar(w, true)}>
                     <i className={`ti ${w.active ? 'ti-power' : 'ti-player-play'}`} aria-hidden="true"></i> {w.active ? 'Desligar' : 'Voltar a ligar'}
-                  </button>
+                  </button>}
+                </div>
+              )}
+              {lugaresDe === w.id && (
+                <div className="adm-senha-form adm-lug-form">
+                  <label className="fl" htmlFor={`adm-l-${w.id}`}>Utilizadores combinados para «{w.name}»</label>
+                  <input id={`adm-l-${w.id}`} inputMode="numeric" value={lugares} onChange={e => setLugares(e.target.value.replace(/\D/g, '').slice(0, 3))} placeholder="vazio = sem limite" autoComplete="off" />
+                  <p className="hint" style={{ marginTop: 4 }}>Tem {w.active_users} {w.active_users === 1 ? 'acesso activo' : 'acessos activos'}. O limite só impede criar ou reactivar acessos: quem já trabalha continua a entrar.</p>
+                  <div className="wf-nav" style={{ marginTop: 10 }}>
+                    <button className="btn-ghost" onClick={() => { setLugaresDe(null); setLugares('') }}>Cancelar</button>
+                    <button className="btn-primary adm-lug-guardar" disabled={aMexer === w.id || lugares === (w.user_limit != null ? String(w.user_limit) : '')} onClick={() => guardarLugares(w, lugares)}>{aMexer === w.id ? 'A guardar…' : lugares.trim() === '' ? 'Ficar sem limite' : 'Guardar'}</button>
+                  </div>
                 </div>
               )}
               {senhaDe === w.id && (
@@ -10294,7 +10387,7 @@ function WorkflowGuide({ status }: { status: string }) {
   )
 }
 
-function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: string; onBack: () => void; myId: string; isOwner: boolean; onOpenEntry?: (id: string) => void }) {
+function OrderService({ joId, onBack, myId, isOwner, onOpenEntry, onPecas }: { joId: string; onBack: () => void; myId: string; isOwner: boolean; onOpenEntry?: (id: string) => void; onPecas?: (placa: string) => void }) {
   const [data, setData] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
@@ -10841,6 +10934,9 @@ function OrderService({ joId, onBack, myId, isOwner, onOpenEntry }: { joId: stri
 
             <h2 className="sec-title" style={{ marginTop: 22 }}>Peças a comprar</h2>
             <PartsToBuy services={data?.services || []} />
+            {onPecas && canDo('stock:read') && !servidorAntesDe(136) && jo.plate && (
+              <button type="button" className="btn-ghost btn-sm os-ver-pecas" onClick={() => onPecas(jo.plate)}><i className="ti ti-package-export" aria-hidden="true"></i> Peças deste carro em todas as visitas</button>
+            )}
 
             {/* (v129) quando o carro vai para outra oficina: como foi deixado e como voltou */}
             <ForaDaOficina joId={joId} dados={fora} recarregar={loadFora} aoMudar={load} say={say} verFoto={setPhotoView} modo={foraModo} setModo={setForaModo} />
@@ -10931,6 +11027,9 @@ function Equipa() {
   useEffect(() => { load() }, [])
   const papel = (id: string) => (d?.roles || []).find((r: any) => r.id === id)
   const falha = (e: any, t: string) => setMsg({ kind: 'err', text: e?.message || t })
+  // (v137) os lugares da oficina: quantos utilizadores foram combinados (vazio = sem limite) e quantos estão ocupados
+  const lug = d?.seats && d.seats.limit != null ? d.seats : null
+  const cheio = !!lug && lug.active >= lug.limit
 
   const criar = async () => {
     if (busy) return
@@ -10996,7 +11095,7 @@ function Equipa() {
               </>
             ) : (
               <div className="pessoa-acts">
-                <button className="btn-primary btn-sm" onClick={() => mudar(u, { active: true }, 'Acesso reactivado.')}>Reactivar acesso</button>
+                <button className="btn-primary btn-sm eq-reactivar" disabled={cheio} title={cheio ? 'Os utilizadores combinados estão todos ocupados' : undefined} onClick={() => mudar(u, { active: true }, 'Acesso reactivado.')}>Reactivar acesso</button>
               </div>
             )}
           </div>
@@ -11009,7 +11108,8 @@ function Equipa() {
     <main className="reception equipa">
       <div className="page-head">
         <h1>Equipa</h1>
-        {d && <span className="page-head-sub">{activos.length} {activos.length === 1 ? 'pessoa com acesso' : 'pessoas com acesso'}</span>}
+        {d && <span className={`page-head-sub ${lug ? 'eq-lugares' : ''} ${cheio ? 'cheio' : ''}`}>{lug ? `${lug.active} de ${lug.limit} ${lug.limit === 1 ? 'utilizador' : 'utilizadores'}`
+          : `${activos.length} ${activos.length === 1 ? 'pessoa com acesso' : 'pessoas com acesso'}`}</span>}
       </div>
       <Banner msg={msg} onClose={() => setMsg(null)} />
       <ConfirmBox ask={ask} onNo={() => setAsk(null)} onYes={() => { const r = ask?.run; setAsk(null); r?.() }} />
@@ -11028,9 +11128,12 @@ function Equipa() {
         </div>
       )}
 
+      {cheio && (
+        <p className="eq-cheio" role="note"><i className="ti ti-users" aria-hidden="true"></i> <span>A oficina tem {lug.limit} {lug.limit === 1 ? 'utilizador combinado e ele já está ocupado' : 'utilizadores combinados e estão todos ocupados'}. Para juntar alguém, desactiva um acesso que já não é usado ou pede mais um utilizador ao OficinaHub.</span></p>
+      )}
       {!novo ? (
-        <button className="btn-primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }}
-          onClick={() => setNovo({ fullName: '', email: '', phone: '', roleId: (d?.roles || []).find((r: any) => r.code === 'technician')?.id || '', password: senhaProvisoria() })} disabled={!d}>
+        <button className="btn-primary eq-adicionar" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }}
+          onClick={() => setNovo({ fullName: '', email: '', phone: '', roleId: (d?.roles || []).find((r: any) => r.code === 'technician')?.id || '', password: senhaProvisoria() })} disabled={!d || cheio}>
           <i className="ti ti-user-plus" aria-hidden="true"></i> Adicionar pessoa
         </button>
       ) : (
@@ -11064,6 +11167,129 @@ function Equipa() {
           <div className="pessoa-lista">{inactivos.map(linha)}</div>
         </>
       )}
+    </main>
+  )
+}
+
+// ── REVISÕES A CHEGAR (v137) ─────────────────────────────────
+// Os carros cuja próxima revisão está a chegar ou já passou, para lembrar o cliente. A revisão é a que a oficina
+// escreveu em «Próximo serviço» ou, na falta dela, a da média das revisões anteriores. A aplicação não envia nada:
+// escreve a mensagem, e os botões abrem o WhatsApp, o email ou o telefone deste aparelho. Fica registado quem lembrou.
+// Só para quem atende clientes (a lista tem o nome e o telefone).
+const RV_CANAL: Record<string, string> = { whatsapp: 'WhatsApp', email: 'email', phone: 'telefone', other: 'outro meio' }
+const RV_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+const rvMes = (d: any) => { const x = String(d || ''); return x.length >= 7 ? `${RV_MESES[Number(x.slice(5, 7)) - 1]} de ${x.slice(0, 4)}` : '' }
+// para quando: «faltam 5 dias», «é hoje», «passou há 3 meses» (conta feita a partir do que o servidor diz)
+function rvFalta(n: number, exacta: boolean): { txt: string; tom: string } {
+  if (n > 1) return { txt: exacta ? `Faltam ${n} dias` : n <= 21 ? 'Por estes dias' : `Faltam cerca de ${n} dias`, tom: 'cz' }
+  if (n === 1) return { txt: exacta ? 'É amanhã' : 'Por estes dias', tom: 'esp' }
+  if (n === 0) return { txt: exacta ? 'É hoje' : 'Por estes dias', tom: 'esp' }
+  const d = -n
+  return { txt: d < 45 ? (exacta ? `Passou há ${d} ${d === 1 ? 'dia' : 'dias'}` : 'Já deve ter passado') : `Passou há cerca de ${Math.round(d / 30)} meses`, tom: 'mal' }
+}
+function RevisoesAChegar({ onOpenCar }: { onOpenCar: (id: string) => void }) {
+  const [d, setD] = useState<any>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [ver, setVer] = useState<'todo' | 'done'>('todo')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
+  const carregar = () => api('/api/v1/reminders/service').then((r: any) => { setD(r); setErro(null) })
+    .catch((e: any) => setErro(e?.status === 404 ? 'O servidor ainda não foi actualizado para este pacote. A lista fica disponível quando for.' : e?.message || 'Não foi possível ler as revisões a chegar.'))
+  useEffect(() => { carregar() }, [])
+  // Registar o lembrete. Os botões que abrem o WhatsApp, o email ou o telefone são ligações normais: o aparelho abre a
+  // aplicação dele e o registo segue ao mesmo tempo. A linha passa logo para «já lembrados».
+  const registar = async (r: any, channel: string) => {
+    const agora = new Date().toISOString()
+    setD((x: any) => x && { ...x, rows: x.rows.map((y: any) => y.vehicleId === r.vehicleId ? { ...y, reminded: { id: null, at: agora, by: null, channel } } : y) })
+    try {
+      const resp = await api('/api/v1/reminders/service', { method: 'POST', body: JSON.stringify({ vehicleId: r.vehicleId, channel }) })
+      setD((x: any) => x && { ...x, rows: x.rows.map((y: any) => y.vehicleId === r.vehicleId ? { ...y, reminded: resp.reminder } : y) })
+    } catch (e: any) {
+      setD((x: any) => x && { ...x, rows: x.rows.map((y: any) => y.vehicleId === r.vehicleId ? { ...y, reminded: null } : y) })
+      setMsg({ kind: 'err', text: e?.message || 'Não foi possível registar o lembrete. A mensagem pode ter sido enviada na mesma: confirma no teu WhatsApp.' })
+    }
+  }
+  const desfazer = async (r: any) => {
+    if (!r.reminded?.id) return
+    setBusy(r.vehicleId); setMsg(null)
+    try { await api(`/api/v1/reminders/service/${r.reminded.id}`, { method: 'DELETE' }); await carregar() }
+    catch (e: any) { setMsg({ kind: 'err', text: e?.message || 'Não foi possível desfazer.' }) }
+    finally { setBusy(null) }
+  }
+  if (erro && !d) return <main className="reception revisoes"><div className="page-head"><h1>Revisões a chegar</h1></div><div className="banner err" role="alert">{erro}</div></main>
+  if (!d) return <main className="reception revisoes"><div className="page-head"><h1>Revisões a chegar</h1></div><p className="empty">A carregar…</p></main>
+  if (!d.available) return <main className="reception revisoes"><div className="page-head"><h1>Revisões a chegar</h1></div><p className="hint rv-sem">{d.message || 'A lista ainda não está disponível.'}</p></main>
+  const rows: any[] = d.rows || []
+  // por lembrar: na ordem do servidor (a revisão mais antiga em cima); já lembrados: o lembrete mais recente em cima
+  const porFazer = rows.filter(r => !r.reminded)
+  const feitos = rows.filter(r => r.reminded).sort((a, b) => Date.parse(b.reminded.at) - Date.parse(a.reminded.at))
+  const lista = ver === 'todo' ? porFazer : feitos
+  const quando = (r: any) => {
+    const km = r.dueKm != null ? `${gcMil(r.dueKm)} km` : ''
+    if (r.basis === 'written') return r.exactDate ? `Próximo serviço escrito pela oficina: ${dataPt(r.dueDate)}${km ? ` ou aos ${km}` : ''}` : `Próximo serviço escrito pela oficina: aos ${km}`
+    return km ? `Revisão perto dos ${km}` : `Revisão por volta de ${rvMes(r.dueDate)}`
+  }
+  const porque = (r: any) => {
+    if (r.basis === 'written') return r.exactDate ? (r.note || '') : [r.note, r.inDays <= 0 ? 'Pelo que o carro anda, já lá deve ter chegado.' : `Pelo que o carro anda, deve lá chegar por volta de ${rvMes(r.dueDate)}.`].filter(Boolean).join(' · ')
+    const media = r.kmPerMonth ? `Pela média das revisões; o carro anda cerca de ${gcMil(r.kmPerMonth)} km por mês.` : 'Pela média das revisões.'
+    return r.dueKm != null ? `${media} ${r.inDays <= 0 ? 'Já lá deve ter chegado.' : `Deve lá chegar por volta de ${rvMes(r.dueDate)}.`}` : media
+  }
+  return (
+    <main className="reception revisoes">
+      <div className="page-head">
+        <h1>Revisões a chegar</h1>
+        <span className="page-head-sub">para lembrar o cliente</span>
+      </div>
+      <Banner msg={msg} onClose={() => setMsg(null)} />
+      {erro && <div className="banner err" role="alert" style={{ marginBottom: 12 }}>{erro}</div>}
+      <div className="list-filters rv-abas" role="tablist" aria-label="Revisões a chegar">
+        <button type="button" role="tab" aria-selected={ver === 'todo'} className={`filter-chip ${ver === 'todo' ? 'on' : ''}`} onClick={() => setVer('todo')}>Por lembrar<span className="chip-n">{porFazer.length}</span></button>
+        <button type="button" role="tab" aria-selected={ver === 'done'} className={`filter-chip ${ver === 'done' ? 'on' : ''}`} onClick={() => setVer('done')}>Já lembrados<span className="chip-n">{feitos.length}</span></button>
+      </div>
+      <p className="hint rv-como">Entram aqui os carros cuja próxima revisão chega nos próximos {d.days} dias ou já passou. A mensagem sai do teu WhatsApp, do teu email ou do teu telefone: a aplicação escreve-a e regista quem lembrou.</p>
+      {lista.length === 0 ? (
+        <p className="empty rv-vazio">{rows.length === 0
+          ? `Nenhuma revisão a chegar nos próximos ${d.days} dias. Um carro entra aqui quando a oficina lhe escreveu o próximo serviço, ou depois da segunda revisão do mesmo cliente.`
+          : ver === 'todo' ? 'Está tudo lembrado.' : `Ainda não lembraste ninguém nos últimos ${d.remindedDays || 30} dias.`}</p>
+      ) : (
+        <div className="rv-lista">
+          {lista.map((r: any) => {
+            const f = rvFalta(r.inDays, !!r.exactDate)
+            const wa = gcNumeroWa(r.customer?.phone, d.country)
+            const tel = String(r.customer?.phone || '').replace(/[^\d+]/g, '')
+            return (
+              <div key={r.vehicleId} className={`rv-card ${r.reminded ? 'feito' : ''}`}>
+                <div className="rv-1">
+                  <button type="button" className="stk-mov-carro rv-chapa" onClick={() => onOpenCar(r.joId)}>{r.plate || 'Sem matrícula'}</button>
+                  <span className={`rv-falta ${f.tom}`}>{f.txt}</span>
+                </div>
+                <div className="rv-quem">{r.customer?.name || 'Cliente sem nome'}{r.customer?.phone ? ` · ${r.customer.phone}` : ''}</div>
+                {r.car && <div className="rv-carro">{r.car}</div>}
+                <div className="rv-quando">{quando(r)}</div>
+                {porque(r) && <div className="rv-porque">{porque(r)}</div>}
+                <div className="rv-ultima">Última visita a {dataPt(r.lastVisit?.date)}{r.lastVisit?.km != null ? ` · ${gcMil(r.lastVisit.km)} km` : ''}</div>
+                <details className="rv-msg"><summary>Ver a mensagem</summary><p>{r.message}</p></details>
+                {r.reminded ? (
+                  <div className="rv-feito">
+                    <span><i className="ti ti-check" aria-hidden="true"></i> Lembrado a {dataPt(dataLocal(new Date(r.reminded.at)))}{r.reminded.by ? ` por ${r.reminded.by}` : ''} · {RV_CANAL[r.reminded.channel] || r.reminded.channel}</span>
+                    {r.reminded.id && <button type="button" className="btn-ghost btn-sm rv-desfazer" disabled={busy === r.vehicleId} onClick={() => desfazer(r)}>Desfazer</button>}
+                  </div>
+                ) : (
+                  <div className="rv-acoes">
+                    <a className="btn-primary btn-sm rv-wa" href={`https://wa.me/${wa}?text=${encodeURIComponent(r.message)}`} target="_blank" rel="noopener noreferrer" onClick={() => registar(r, 'whatsapp')}><i className="ti ti-brand-whatsapp" aria-hidden="true"></i> WhatsApp</a>
+                    {r.customer?.email && <a className="btn-ghost btn-sm rv-email" href={`mailto:${encodeURIComponent(r.customer.email)}?subject=${encodeURIComponent(r.subject)}&body=${encodeURIComponent(r.message)}`} onClick={() => registar(r, 'email')}><i className="ti ti-mail" aria-hidden="true"></i> Email</a>}
+                    {tel && <a className="btn-ghost btn-sm rv-tel" href={`tel:${tel}`} onClick={() => registar(r, 'phone')}><i className="ti ti-phone" aria-hidden="true"></i> Ligar</a>}
+                    <button type="button" className="btn-ghost btn-sm rv-ja" onClick={() => registar(r, 'other')}>Já lembrei</button>
+                  </div>
+                )}
+                {!r.reminded && !wa && r.customer?.phone && <p className="hint rv-semwa">O telefone da ficha não dá para o WhatsApp: ele abre para escolheres o contacto.</p>}
+                {!r.reminded && !r.customer?.phone && !r.customer?.email && <p className="hint rv-semwa">A ficha deste cliente não tem telefone nem email.</p>}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {d.truncated && <p className="hint">Estão aqui os 300 primeiros. Lembra estes e os seguintes aparecem.</p>}
     </main>
   )
 }
@@ -11273,6 +11499,8 @@ function Definicoes() {
         warrantyLaborDays: prazo(w.warranty_labor_days), warrantyLaborKm: prazo(w.warranty_labor_days) ? prazo(w.warranty_labor_km) : null,
         warrantyPartsMonths: prazo(w.warranty_parts_months),
         ...(w.customer_page_on !== undefined ? { customerPageOn: w.customer_page_on !== false } : {}),
+        ...(w.customer_forecast_on !== undefined ? { customerForecastOn: w.customer_forecast_on !== false } : {}),
+        ...(w.reminder_days !== undefined ? { reminderDays: Math.min(90, Math.max(3, parseInt(String(w.reminder_days), 10) || 21)), reminderMessage: (w.reminder_message || '').trim() || null } : {}),
         quoteReminders: (w.quote_reminders_txt ?? (w.quote_reminders || []).join('\n')).split('\n').map((x: string) => x.trim()).filter((x: string) => x.length >= 2).slice(0, 12),
         staleDays: Math.min(60, Math.max(1, parseInt(String(w.stale_days ?? 3), 10) || 3)),
         bookingExpiryDays: Math.min(365, Math.max(1, parseInt(String(w.booking_expiry_days ?? 14), 10) || 14)) }) })
@@ -11396,6 +11624,22 @@ function Definicoes() {
                 <div className="regra regra-pagcli">
                   <div><strong>Página do cliente de cada carro</strong><span>Cada carro tem uma página que o cliente abre por QR ou por link: em que passo está o carro, o que foi feito, o que ficou por fazer e o próximo serviço. Não mostra nomes, telefones nem preços. Desligada, os links e os QR já entregues deixam de abrir.</span></div>
                   <Sw on={w.customer_page_on !== false} onChange={v => setW({ ...w, customer_page_on: v })} label="Página do cliente de cada carro" />
+                </div>
+              )}
+              {w.customer_forecast_on !== undefined && w.customer_page_on !== undefined && w.customer_page_on !== false && (
+                <div className="regra regra-previsao">
+                  <div><strong>Lembrar a próxima revisão na página do cliente</strong><span>Depois de duas revisões do mesmo cliente, a página diz perto de quantos quilómetros deve ser a seguinte e pede ao cliente que veja os do carro. É uma média das revisões anteriores, sem data certa, e só aparece quando não escreveste o próximo serviço. Os tipos de serviço que contam como revisão marcam-se em «Serviços e preços».</span></div>
+                  <Sw on={w.customer_forecast_on !== false} onChange={v => setW({ ...w, customer_forecast_on: v })} label="Lembrar a próxima revisão na página do cliente" />
+                </div>
+              )}
+              {w.reminder_days !== undefined && (
+                <div className="regra regra-lembrete" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 8 }}>
+                  <div><strong>Revisões a chegar: lembrar o cliente</strong><span>Com quantos dias de antecedência um carro entra na lista «Revisões a chegar», e a mensagem que a aplicação escreve para enviares pelo teu WhatsApp ou pelo teu email. A aplicação não envia nada sozinha.</span></div>
+                  <div className="dias-in"><input type="number" min={3} max={90} inputMode="numeric" className="lemb-dias" aria-label="Dias de antecedência do lembrete da revisão" value={w.reminder_days ?? 21} onChange={e => setW({ ...w, reminder_days: e.target.value })} /><span>dias antes</span></div>
+                  <label className="fl" htmlFor="lemb-msg" style={{ marginTop: 2 }}>Mensagem (em branco = texto de origem)</label>
+                  <textarea id="lemb-msg" className="lemb-msg" rows={5} maxLength={600} value={w.reminder_message || ''} placeholder={w.reminder_default || ''} onChange={e => setW({ ...w, reminder_message: e.target.value })} />
+                  <span className="lemb-chaves">A aplicação troca estas palavras pelo que é de cada cliente: {'{nome}'}, {'{oficina}'}, {'{carro}'}, {'{matricula}'}, {'{quando}'} e {'{link}'} (a página do cliente).</span>
+                  {!!(w.reminder_message || '').trim() && <button type="button" className="btn-ghost btn-sm lemb-repor" onClick={() => setW({ ...w, reminder_message: '' })}>Repor o texto de origem</button>}
                 </div>
               )}
               <div className="regra">
@@ -13933,6 +14177,7 @@ function lerArtigosColados(texto: string): { rows: any[]; erros: string[]; titul
 }
 
 function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => void; vista0?: any; onVista?: (v: any) => void }) {
+  const canDo = useSession(s => s.can)
   const [q, setQ] = useState<string>(vista0?.q || '')
   const [so, setSo] = useState<'' | 'instock' | 'zero' | 'shop' | 'shop_noprice' | 'shop_nophoto'>(vista0?.so || '')
   const [d, setD] = useState<any>(null)
@@ -13942,8 +14187,10 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
   const [sel, setSel] = useState<string | null>(vista0?.sel || null)
   const [modo, setModo] = useState<null | 'novo' | 'colar' | 'saidas' | 'loja' | 'fotos' | 'encomendas'>(vista0?.modo || null)
   const [aMais, setAMais] = useState(false)
+  // (v136) onde se estava nas «Peças nos carros» (procura, período, origem): volta-se ao mesmo sítio depois de abrir um carro
+  const [pecas, setPecas] = useState<any>(vista0?.pecas || {})
   const pedido = useRef(0)
-  useEffect(() => { onVista?.({ q, so, sel, modo }) }, [q, so, sel, modo])
+  useEffect(() => { onVista?.({ q, so, sel, modo, pecas }) }, [q, so, sel, modo, pecas])
   const carregar = (limpar = false) => {
     const n = ++pedido.current
     if (limpar) setD(null)
@@ -13963,8 +14210,9 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
   }
   const say = (kind: 'err' | 'ok', text: string) => setMsg({ kind, text })
 
-  if (sel) return <StockItem id={sel} onBack={(mudou?: boolean) => { setSel(null); if (mudou) carregar() }} onOpenCar={onOpenCar} />
-  if (modo === 'saidas') return <StockSaidas onBack={() => setModo(null)} onOpenCar={onOpenCar} onOpenItem={(id: string) => { setModo(null); setSel(id) }} />
+  if (sel) return <StockItem id={sel} onBack={(mudou?: boolean) => { setSel(null); if (mudou) carregar() }} onOpenCar={onOpenCar}
+    onPecas={servidorAntesDe(136) || !canDo('reception:read') ? undefined : (ref: string) => { setSel(null); setPecas({ q: ref, dias: 'all', origem: 'stock' }); setModo('saidas') }} />
+  if (modo === 'saidas') return <StockSaidas onBack={() => setModo(null)} onOpenCar={onOpenCar} onOpenItem={(id: string) => { setModo(null); setSel(id) }} vista0={pecas} onVista={setPecas} />
   if (modo === 'colar') return <StockColar onBack={(feito?: string) => { setModo(null); if (feito) { say('ok', feito); carregar() } }} />
   if (modo === 'loja') return <StockLoja onBack={() => setModo(null)} onFotos={() => setModo('fotos')} onEncomendas={() => setModo('encomendas')} onFiltrar={(f) => { setQ(''); setSo(f); setModo(null) }} />
   // (v133) ao abrir um artigo a partir de uma encomenda, «voltar» regressa às encomendas (o artigo aberto tem prioridade, acima)
@@ -14016,8 +14264,14 @@ function StockPage({ onOpenCar, vista0, onVista }: { onOpenCar: (id: string) => 
         <div className="stk-acoes">
           <button type="button" className="btn-primary" onClick={() => setModo('novo')}><i className="ti ti-plus" aria-hidden="true"></i> Artigo</button>
           <button type="button" className="btn-ghost" onClick={() => setModo('colar')}><i className="ti ti-clipboard-text" aria-hidden="true"></i> Colar artigos</button>
-          {d?.canCost && <button type="button" className="btn-ghost" onClick={() => setModo('saidas')}><i className="ti ti-package-export" aria-hidden="true"></i> O que saiu</button>}
+          {(d?.canCost || (!servidorAntesDe(136) && canDo('reception:read'))) && <button type="button" className="btn-ghost stk-abrir-pecas" onClick={() => { setPecas({}); setModo('saidas') }}><i className="ti ti-package-export" aria-hidden="true"></i> {servidorAntesDe(136) ? 'O que saiu' : 'Peças nos carros'}</button>}
           {d?.canShop && <button type="button" className="btn-ghost stk-abrir-loja" onClick={() => setModo('loja')}><i className="ti ti-building-store" aria-hidden="true"></i> Loja online</button>}
+        </div>
+      )}
+      {/* (v136) quem vê carros e consulta o stock (o gerente) tem a lista das peças nos carros, sem valores; quem só trata do stock e da loja não */}
+      {d && !d.canManage && !servidorAntesDe(136) && canDo('reception:read') && (
+        <div className="stk-acoes">
+          <button type="button" className="btn-ghost stk-abrir-pecas" onClick={() => { setPecas({}); setModo('saidas') }}><i className="ti ti-package-export" aria-hidden="true"></i> Peças nos carros</button>
         </div>
       )}
       {modo === 'novo' && <StockForm onClose={() => setModo(null)} podeCusto={!!d?.canCost} categorias={d?.categories}
@@ -14136,7 +14390,7 @@ function StockForm({ item, podeCusto, categorias, onClose, onSaved }: { item?: a
 }
 
 // Um artigo: o que há, o preço, onde está, e a história dos movimentos. O dono dá entrada, conta e muda o artigo.
-function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boolean) => void; onOpenCar: (id: string) => void }) {
+function StockItem({ id, onBack, onOpenCar, onPecas }: { id: string; onBack: (mudou?: boolean) => void; onOpenCar: (id: string) => void; onPecas?: (ref: string) => void }) {
   const [d, setD] = useState<any>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [msg, setMsg] = useState<{ kind: 'err' | 'ok'; text: string } | null>(null)
@@ -14257,6 +14511,9 @@ function StockItem({ id, onBack, onOpenCar }: { id: string; onBack: (mudou?: boo
           ))}
           {d.moves.length >= 60 && <p className="hint">Estão aqui os 60 movimentos mais recentes.</p>}
         </div>
+      )}
+      {onPecas && d.moves.some((m: any) => m.kind === 'out_car') && (
+        <button type="button" className="btn-ghost btn-sm stk-ver-pecas" onClick={() => onPecas(it.sku)}><i className="ti ti-package-export" aria-hidden="true"></i> Ver em que carros está este artigo</button>
       )}
     </main>
   )
@@ -14655,7 +14912,9 @@ function StockFotosLote({ onBack }: { onBack: (feito?: string) => void }) {
   )
 }
 
-// O que saiu do stock para os carros (só o dono): para onde foi cada peça, quem a tirou e se foi cobrada.
+// Peças nos carros (v127 «O que saiu»; v136): para onde foi cada peça, quem a pôs e quando. Procura-se por peça, referência
+// ou matrícula; entram também as peças escritas à mão (compradas para um carro). O dono vê ainda o preço, se foi cobrada e a
+// conta do que saiu do stock, e leva a lista em Excel; quem não vê dinheiro (o gerente) recebe a lista sem valor nenhum.
 const SAIDA_VER: Record<string, string> = {
   sem_preco: 'Sem preço no orçamento',
   nao_feito: 'O serviço foi dado como não feito: a peça não entra na conta',
@@ -14663,56 +14922,144 @@ const SAIDA_VER: Record<string, string> = {
   arquivado: 'O carro foi arquivado',
 }
 const SAIDA_ESTADO: Record<string, [string, string]> = { pago: ['Paga', 'ok'], por_cobrar: ['Por cobrar', 'esp'], oferta: ['Oferta', 'cz'], nao_cobrada: ['Não cobrada', 'mal'] }
-function StockSaidas({ onBack, onOpenCar, onOpenItem }: { onBack: () => void; onOpenCar: (id: string) => void; onOpenItem: (id: string) => void }) {
-  const [dias, setDias] = useState(90)
+const SAIDA_PERIODOS: [number | 'all', string, string][] = [[30, '30 dias', 'nos últimos 30 dias'], [90, '90 dias', 'nos últimos 90 dias'], [365, '1 ano', 'no último ano'], ['all', 'Tudo', 'até hoje']]
+function StockSaidas({ onBack, onOpenCar, onOpenItem, vista0, onVista }: { onBack: () => void; onOpenCar: (id: string) => void; onOpenItem: (id: string) => void
+  vista0?: { q?: string; dias?: number | 'all'; origem?: string }; onVista?: (v: any) => void }) {
+  const [dias, setDias] = useState<number | 'all'>(vista0?.dias ?? 90)
+  const [q, setQ] = useState<string>(vista0?.q || '')
+  const [origem, setOrigem] = useState<'all' | 'stock' | 'bought'>((['stock', 'bought'].includes(vista0?.origem || '') ? vista0!.origem : 'all') as any)
   const [d, setD] = useState<any>(null)
   const [erro, setErro] = useState<string | null>(null)
-  useEffect(() => { setD(null); setErro(null); api(`/api/v1/stock/outputs?days=${dias}`).then(setD).catch((e: any) => setErro(e?.message || 'Não foi possível carregar o que saiu.')) }, [dias])
-  const ver: any[] = (d?.rows || []).filter((r: any) => r.attention), resto: any[] = (d?.rows || []).filter((r: any) => !r.attention), t = d?.totals
-  const linha = (r: any) => (
-    <div key={r.id} className={`stk-saida ${r.attention ? 'ver' : ''}`}>
-      <div className="stk-saida-1">
-        <button type="button" className="stk-saida-n" onClick={() => onOpenItem(r.itemId)}>{r.label}</button>
-        <strong>{r.price != null ? fmtMT(r.price) : '—'}</strong>
+  const [aExportar, setAExportar] = useState(false)
+  const [erroExp, setErroExp] = useState<string | null>(null)
+  const [fich, setFich] = useState<{ nome: string; url: string; file: File; linhas: number } | null>(null)
+  const pedido = useRef(0), urlRef = useRef<string | null>(null)
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }, [])
+  useEffect(() => { onVista?.({ q, dias, origem }) }, [q, dias, origem])
+  const escolha = `days=${dias}&source=${origem}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`
+  useEffect(() => {
+    const n = ++pedido.current
+    setFich(null); setErroExp(null)
+    const t = setTimeout(() => {
+      api(`/api/v1/stock/outputs?${escolha}`)
+        .then(r => { if (n === pedido.current) { setD(r); setErro(null) } })
+        .catch((e: any) => { if (n === pedido.current) { setD(null); setErro(e?.message || 'Não foi possível carregar as peças.') } })
+    }, q.trim() ? 300 : 0)
+    return () => clearTimeout(t)
+  }, [escolha])
+  // Um servidor anterior ao v136 só conhece as peças do stock dos últimos dias e não procura: o ecrã fica como era.
+  const antigo = !!d && d.counts === undefined
+  const dono = !!d && (antigo || d.canCost)
+  const linhas: any[] = d?.rows || []
+  const ver: any[] = linhas.filter((r: any) => r.attention), resto: any[] = linhas.filter((r: any) => !r.attention), t = d?.totals
+  const periodo = SAIDA_PERIODOS.find(x => x[0] === dias)?.[2] || ''
+  const procura = q.trim()
+  const exportar = async () => {
+    if (aExportar) return
+    setAExportar(true); setErroExp(null); setFich(null)
+    try {
+      const r = await api(`/api/v1/stock/outputs/export?${escolha}&at=${agoraLocal()}`)
+      let folha: Blob
+      try { folha = await excelDoRelatorio(r) }
+      catch { throw Object.assign(new Error('Não foi possível escrever o Excel neste aparelho. Fecha a aplicação, volta a abrir e tenta outra vez.'), { status: -1 }) }
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+      const nome = `${r.meta.fileBase}.xlsx`, url = URL.createObjectURL(folha); urlRef.current = url
+      setFich({ nome, url, file: new File([folha], nome, { type: folha.type }), linhas: r.meta.linhas })
+    } catch (e: any) {
+      setErroExp(e?.status === 404 ? 'O servidor ainda não foi actualizado para este pacote. O Excel fica disponível quando for.'
+        : e?.status ? (e.message || 'Não foi possível fazer o Excel.') : 'Não foi possível fazer o Excel. Parece não haver ligação à internet: tenta outra vez.')
+    } finally { setAExportar(false) }
+  }
+  const podePartilhar = (() => { try { return !!fich && !!(navigator as any).canShare && (navigator as any).canShare({ files: [fich.file] }) } catch { return false } })()
+  const partilhar = async () => { try { await (navigator as any).share({ files: [fich!.file], title: fich!.nome }) } catch { /* fechou sem partilhar */ } }
+  const linha = (r: any) => {
+    const doStock = antigo || r.fromStock
+    return (
+      <div key={r.id} className={`stk-saida ${r.attention ? 'ver' : ''} ${doStock ? '' : 'fora'}`}>
+        <div className="stk-saida-1">
+          {doStock && r.itemId ? <button type="button" className="stk-saida-n" onClick={() => onOpenItem(r.itemId)}>{r.label}</button> : <span className="stk-saida-n fixo">{r.label}</span>}
+          {dono && <strong>{r.price != null ? fmtMT(r.price) : '—'}</strong>}
+        </div>
+        <div className="stk-saida-2">
+          <span>{r.qty != null ? `${fmtQtd(r.qty)}${r.unit ? ' ' + r.unit : ''}` : 'sem quantidade'}{dono && r.unitPrice != null && r.qty != null && r.qty !== 1 ? ` × ${fmtMT(r.unitPrice)}` : ''}{r.sku ? ` · ${r.sku}` : ''}</span>
+          {!doStock ? <span className="stk-est cz">Fora do stock</span>
+            : dono && !r.attention ? <span className={`stk-est ${SAIDA_ESTADO[r.state]?.[1] || ''}`}>{SAIDA_ESTADO[r.state]?.[0] || r.state}</span>
+            : !dono ? <span className="stk-est cz">Do stock</span> : null}
+        </div>
+        <div className="stk-saida-3">
+          <button type="button" className="stk-mov-carro" onClick={() => onOpenCar(r.car.id)}>{r.car.plate || r.car.number}</button>
+          <span>{[r.car.name, r.service].filter(Boolean).join(' · ')}</span>
+        </div>
+        <div className="stk-saida-4">{dataHoraPt(r.at)}{r.by ? ` · ${r.by}` : ''}{r.extra ? ' · junta depois de o orçamento ser aprovado' : ''}</div>
+        {/* (v136) a peça está escrita no carro, mas o serviço não se fez ou o carro foi arquivado: diz-se a todos, sem valores (ao dono, nas peças do stock, já o diz a linha de baixo) */}
+        {!(dono && (r.attention || r.reason)) && (r.car?.status === 'cancelled' || r.notDone) &&
+          <div className="stk-saida-nf"><i className="ti ti-info-circle" aria-hidden="true"></i> {r.car?.status === 'cancelled' ? 'O carro foi arquivado.' : 'O serviço foi dado como não feito.'}</div>}
+        {dono && (r.attention || r.reason) && <div className="stk-saida-pq"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {SAIDA_VER[r.attention || r.reason]}{r.attention ? '. Abre o carro para resolver.' : '.'}</div>}
       </div>
-      <div className="stk-saida-2">
-        <span>{fmtQtd(r.qty)} {r.unit}{r.unitPrice != null && r.qty !== 1 ? ` × ${fmtMT(r.unitPrice)}` : ''} · {r.sku}</span>
-        {!r.attention && <span className={`stk-est ${SAIDA_ESTADO[r.state]?.[1] || ''}`}>{SAIDA_ESTADO[r.state]?.[0] || r.state}</span>}
-      </div>
-      <div className="stk-saida-3">
-        <button type="button" className="stk-mov-carro" onClick={() => onOpenCar(r.car.id)}>{r.car.plate || r.car.number}</button>
-        <span>{[r.car.name, r.service].filter(Boolean).join(' · ')}</span>
-      </div>
-      <div className="stk-saida-4">{dataHoraPt(r.at)}{r.by ? ` · ${r.by}` : ''}{r.extra ? ' · junta depois de o orçamento ser aprovado' : ''}</div>
-      {(r.attention || r.reason) && <div className="stk-saida-pq"><i className="ti ti-alert-triangle" aria-hidden="true"></i> {SAIDA_VER[r.attention || r.reason]}{r.attention ? '. Abre o carro para resolver.' : '.'}</div>}
-    </div>
-  )
+    )
+  }
   return (
     <main className="reception stock stk-saidas">
       <button type="button" className="btn-ghost btn-sm stk-voltar" onClick={onBack}><i className="ti ti-arrow-left" aria-hidden="true"></i> Stock</button>
-      <div className="page-head"><h1>O que saiu</h1><span className="page-head-sub">para carros</span></div>
-      <div className="list-filters">
-        {[[30, '30 dias'], [90, '90 dias'], [365, '1 ano']].map(([n, l]) => <button key={n} type="button" className={`filter-chip ${dias === n ? 'on' : ''}`} aria-pressed={dias === n} onClick={() => setDias(n as number)}>{l}</button>)}
+      <div className="page-head"><h1>{antigo ? 'O que saiu' : 'Peças nos carros'}</h1><span className="page-head-sub">{antigo ? 'para carros' : 'para onde foi cada peça'}</span></div>
+      {!antigo && (
+        <div className="search-box stk-saidas-q">
+          <i className="ti ti-search" aria-hidden="true"></i>
+          <input value={q} onChange={e => setQ(e.target.value)} aria-label="Procurar peça ou carro" placeholder="Peça, referência ou matrícula" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+          {q && <button className="search-clear" onClick={() => setQ('')} aria-label="Limpar pesquisa"><i className="ti ti-x" aria-hidden="true"></i></button>}
+        </div>
+      )}
+      <div className="list-filters" role="group" aria-label="Período">
+        {SAIDA_PERIODOS.filter(x => !antigo || x[0] !== 'all').map(([n, l]) => <button key={String(n)} type="button" className={`filter-chip ${dias === n ? 'on' : ''}`} aria-pressed={dias === n} onClick={() => setDias(n)}>{l}</button>)}
       </div>
+      {!antigo && d && (origem !== 'all' || (d.counts.stock > 0 && d.counts.bought > 0)) && (
+        <div className="list-filters stk-saidas-origem" role="group" aria-label="De onde veio a peça">
+          {([['all', 'Todas'], ['stock', 'Do stock'], ['bought', 'Fora do stock']] as const).map(([k, l]) => <button key={k} type="button" className={`filter-chip ${origem === k ? 'on' : ''}`} aria-pressed={origem === k} onClick={() => setOrigem(k)}>{l}</button>)}
+        </div>
+      )}
       {erro && <div className="banner err" role="alert"><i className="ti ti-alert-circle" aria-hidden="true"></i><span>{erro}</span></div>}
       {!d && !erro && <p className="empty">A carregar…</p>}
-      {d && d.rows.length === 0 && <div className="lanc-card stk-vazio"><p><strong>Não saiu nenhuma peça do stock para um carro nos últimos {dias} dias.</strong></p><p className="hint">As peças tiram-se no carro, em cada serviço, com «+ Peça».</p></div>}
-      {d && d.rows.length > 0 && (
+      {d && linhas.length === 0 && (
+        <div className="lanc-card stk-vazio">
+          {procura ? <><p><strong>Nenhuma peça com «{procura}» {periodo}.</strong></p><p className="hint">{dias !== 'all' ? 'Experimenta «Tudo», ou procura por outra palavra: a referência, a matrícula ou parte do nome.' : 'Procura por outra palavra: a referência, a matrícula ou parte do nome.'}</p></>
+            : <><p><strong>{origem === 'bought' ? `Nenhuma peça fora do stock foi escrita num carro ${periodo}.` : antigo || origem === 'stock' ? `Não saiu nenhuma peça do stock para um carro ${periodo}.` : `Nenhuma peça foi posta num carro ${periodo}.`}</strong></p>
+              <p className="hint">As peças põem-se no carro, em cada serviço, com «Peça»: do stock, ou escritas à mão quando se compram para aquele carro.</p></>}
+        </div>
+      )}
+      {d && linhas.length > 0 && (
         <>
-          <section className="ct-res stk-totais">
-            <dl className="ct-conta pf-conta dc-conta">
-              <div><dt>Saiu para carros<small>ao preço de venda, sem IVA</small></dt><dd>{fmtMT(t.taken)}</dd></div>
-              <div><dt>Já pago</dt><dd>{fmtMT(t.paid)}</dd></div>
-              <div><dt>Por cobrar<small>em carros que ainda não pagaram</small></dt><dd>{fmtMT(t.toCharge)}</dd></div>
-              {t.offered > 0 && <div><dt>Oferecido<small>peças a zero no orçamento</small></dt><dd>{fmtMT(t.offered)}</dd></div>}
-              {t.notCharged > 0 && <div><dt>Saiu e não se cobrou</dt><dd className="stk-neg">{fmtMT(t.notCharged)}</dd></div>}
-              <div className="tot"><dt>Custo destas peças<small>ao custo de cada artigo</small></dt><dd>{fmtMT(t.cost)}</dd></div>
-            </dl>
-          </section>
+          {dono && t && origem !== 'bought' && (antigo || d.counts.stock > 0) && (
+            <section className="ct-res stk-totais">
+              <dl className="ct-conta pf-conta dc-conta">
+                <div><dt>{antigo ? 'Saiu para carros' : 'Saiu do stock para carros'}<small>ao preço de venda, sem IVA{procura ? ', só o que a procura mostra' : ''}</small></dt><dd>{fmtMT(t.taken)}</dd></div>
+                <div><dt>Já pago</dt><dd>{fmtMT(t.paid)}</dd></div>
+                <div><dt>Por cobrar<small>em carros que ainda não pagaram</small></dt><dd>{fmtMT(t.toCharge)}</dd></div>
+                {t.offered > 0 && <div><dt>Oferecido<small>peças a zero no orçamento</small></dt><dd>{fmtMT(t.offered)}</dd></div>}
+                {t.notCharged > 0 && <div><dt>Saiu e não se cobrou</dt><dd className="stk-neg">{fmtMT(t.notCharged)}</dd></div>}
+                <div className="tot"><dt>Custo destas peças<small>ao custo de cada artigo</small></dt><dd>{fmtMT(t.cost)}</dd></div>
+              </dl>
+            </section>
+          )}
+          {dono && !antigo && (
+            <div className="stk-saidas-exp">
+              <button type="button" className="btn-ghost btn-sm" disabled={aExportar} onClick={exportar}><i className="ti ti-file-spreadsheet" aria-hidden="true"></i> {aExportar ? 'A fazer o Excel…' : 'Levar esta lista em Excel'}</button>
+              {erroExp && <div className="banner err exp-erro" role="alert">{erroExp}</div>}
+              {fich && (
+                <div className="exp-pronto" role="status">
+                  <i className="ti ti-file-spreadsheet" aria-hidden="true"></i>
+                  <div className="exp-pronto-txt"><strong>{fich.nome}</strong><span>{fich.linhas === 1 ? '1 peça' : `${fich.linhas} peças`} · pronto</span></div>
+                  <div className="exp-pronto-acts">
+                    <a className="btn-primary btn-sm" href={fich.url} download={fich.nome}>Descarregar</a>
+                    {podePartilhar && <button type="button" className="btn-ghost btn-sm" onClick={partilhar}>Partilhar</button>}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {ver.length > 0 && (<><h2 className="sec-title stk-h2">Para ver · {ver.length}</h2><div className="stk-saidas-l">{ver.map(linha)}</div></>)}
-          <h2 className="sec-title stk-h2">{ver.length > 0 ? 'As outras' : 'Peças que saíram'} · {resto.length}</h2>
+          <h2 className="sec-title stk-h2">{ver.length > 0 ? 'As outras' : antigo ? 'Peças que saíram' : 'Peças'} · {resto.length}</h2>
           {resto.length === 0 ? <p className="hint">Não há mais.</p> : <div className="stk-saidas-l">{resto.map(linha)}</div>}
-          {d.truncated && <p className="hint">Estão aqui as 600 mais recentes.</p>}
+          {d.truncated && <p className="hint">{antigo ? 'Estão aqui as 600 mais recentes.' : 'Estão aqui as 600 mais recentes. Para chegar às outras, usa a procura ou encurta o período.'}</p>}
         </>
       )}
     </main>

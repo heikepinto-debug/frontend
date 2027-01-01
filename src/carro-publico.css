@@ -60,6 +60,9 @@ body { margin: 0; background: #fff; }
 .cp-bloco h2 { margin-top: 4px; font-size: 30px; line-height: 1.08; }
 .cp-bloco > p:not(.cp-rotulo) { margin-top: 8px; max-width: 34em; }
 .cp-nota { color: var(--cp-aco); font-size: 15px; }
+/* (v136) a previsão da próxima revisão: a frase que diz em que se baseia */
+.cp-prev-nota { margin-top: 8px; }
+.cp-lembrete { margin-top: 2px; }
 .cp-alerta { display: inline-block; padding: 8px 12px; border-radius: 6px; background: var(--cp-alerta-f); color: var(--cp-alerta); font-weight: 500; }
 
 .cp-falta ul { margin-top: 10px; border-top: 1.5px solid var(--cp-grafite); }

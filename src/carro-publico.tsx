@@ -21,6 +21,12 @@ const dia = (d: any) => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLoc
 const diaCurto = (d: any, hoje: any) => !d ? '' : String(d).slice(0, 4) === String(hoje || '').slice(0, 4)
   ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' }) : dia(d)
 const km = (n: any) => new Intl.NumberFormat('de-DE').format(Number(n)) + ' km'
+// (v137) A próxima revisão é um LEMBRETE, não uma data marcada: a conta é uma média e pode variar. Diz-se perto de
+// quantos quilómetros é, pede-se ao cliente que veja os do carro, e o mês só entra como apoio («por volta de abril de 2027»).
+const diasAte = (d: any, hoje: any) => Math.round((Date.parse(String(d).slice(0, 10) + 'T12:00:00Z') - Date.parse(String(hoje).slice(0, 10) + 'T12:00:00Z')) / 86400000)
+const mesDe = (d: any) => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })
+// quando o carro lá deve chegar, dito sem dia: «por estes dias» (até três semanas) ou «por volta de abril de 2027»
+const porVoltaDe = (d: any, falta: number) => falta <= 21 ? 'por estes dias' : `por volta de ${mesDe(d)}`
 // O bloco com a cor da oficina tem de se ler sempre (contraste de 4,5 para cima). Com uma cor clara, o texto vai a
 // escuro; com uma cor a meio caminho, em que nem o branco nem o escuro chegam, o fundo escurece um pouco até o
 // branco se ler. A faixa do topo e a pista dos passos ficam com a cor da oficina tal como ela é.
@@ -110,9 +116,15 @@ function Pagina({ codigo }: { codigo: string }) {
   const frasePasso = !passo ? '' : passo.k === 'quote' && agora.waitingForYou ? 'Enviámos-lhe o orçamento. O trabalho começa quando o aprovar.' : passo.frase
   const prox = d.nextService
   const proxPassou = !!(prox?.date && d.today && prox.date < d.today)
+  // (v136) a média pela história do carro: só vem quando a oficina não escreveu o próximo serviço. (v137) Mostra-se como lembrete.
+  const prev = !prox && d.forecast?.date && d.today ? d.forecast : null
+  const prevFalta = prev ? diasAte(prev.date, d.today) : 0
+  const prevDe = prev ? (prev.revisions > 3 ? 'das últimas revisões' : `das últimas ${prev.revisions === 2 ? 'duas' : 'três'} revisões`) : ''
+  // … e, quando a oficina escreveu só os quilómetros, o dia em que o carro lá deve chegar
+  const proxChega = prox?.estimatedDate && d.today ? diasAte(prox.estimatedDate, d.today) : null
   const falta: any[] = d.pending || []
   const visitas: any[] = d.visits || []
-  const vazia = !agora && !prox && !falta.length && !visitas.length
+  const vazia = !agora && !prox && !prev && !falta.length && !visitas.length
 
   const pedir = async () => {
     if (form.name.trim().length < 2 || form.phone.replace(/\D/g, '').length < 6) { setErro('Escreva o seu nome e um telefone para a oficina lhe ligar.'); return }
@@ -169,6 +181,28 @@ function Pagina({ codigo }: { codigo: string }) {
             {prox.note && (prox.date || prox.km != null) && <p>{prox.note}</p>}
             {prox.date && prox.km != null && <p className="cp-nota">O que chegar primeiro.</p>}
             {proxPassou && <p className="cp-alerta">Esta data já passou. Marque a ida à oficina quando puder.</p>}
+            {proxChega != null && (proxChega <= 0
+              ? <p className="cp-alerta">Pelo que o carro costuma andar, já deve ter chegado a estes quilómetros. Veja os quilómetros do carro e marque a ida à oficina quando puder.</p>
+              : <p className="cp-nota cp-prev-nota">Pelo que o carro costuma andar, deve lá chegar {porVoltaDe(prox.estimatedDate, proxChega)}. É uma média: veja os quilómetros do carro.</p>)}
+          </section>
+        )}
+
+        {prev && (
+          <section className="cp-bloco cp-prox cp-prev" aria-labelledby="cp-prev-t">
+            <p className="cp-rotulo" id="cp-prev-t">Próxima revisão</p>
+            {prevFalta < 0
+              ? <h2>Veja se já não está na altura da revisão</h2>
+              : <h2>{prev.km != null ? `Perto dos ${km(prev.km)}` : `${porVoltaDe(prev.date, prevFalta).replace(/^./, (c: string) => c.toUpperCase())}`}</h2>}
+            {prevFalta < 0
+              ? <p className="cp-alerta">{prev.km != null
+                  ? `A próxima revisão é perto dos ${km(prev.km)} e, pelo que o carro costuma andar, já lá deve ter chegado. Veja os quilómetros do carro e marque a ida à oficina quando puder.`
+                  : 'Pelo tempo que costuma passar entre as revisões deste carro, a próxima já deve estar na altura. Marque a ida à oficina quando puder.'}</p>
+              : <p className="cp-lembrete">{prev.km != null
+                  ? 'Veja os quilómetros do seu carro: quando estiver perto, está na altura de marcar a revisão.'
+                  : 'É o tempo que costuma passar entre as revisões deste carro. Veja se já não está na altura de a marcar.'}</p>}
+            <p className="cp-nota cp-prev-nota">{prevFalta >= 0 && prev.km != null
+              ? `Pelo que o carro costuma andar${prev.kmPerMonth ? ` (cerca de ${km(prev.kmPerMonth)} por mês)` : ''}, deve lá chegar ${porVoltaDe(prev.date, prevFalta)}. `
+              : ''}É uma média {prevDe}: pode variar.</p>
           </section>
         )}
 

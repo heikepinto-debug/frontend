@@ -285,6 +285,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .preco { margin: 14px 0 16px; padding: 14px 0; border-top: 1px solid var(--linha); border-bottom: 1px solid var(--linha); }
 .preco b { font-family: var(--cond); font-weight: 700; font-size: 3.1rem; line-height: .95; letter-spacing: -0.01em; }
 .preco span { display: block; color: var(--txt-2); font-size: .98rem; margin-top: 2px; }
+.preco .util { color: var(--tinta); font-weight: 600; margin-top: 8px; }
 .plano li { position: relative; padding: 5px 0 5px 26px; }
 .plano li::before { content: ''; position: absolute; left: 3px; top: 13px; width: 11px; height: 6px; border-left: 2.5px solid var(--verde); border-bottom: 2.5px solid var(--verde); transform: rotate(-45deg); }
 .plano li.mais { font-weight: 600; padding-left: 0; }
@@ -633,7 +634,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
               <li><span>Pastilhas dianteiras</span><span>1 jogo</span></li>
               <li><span>Sensor de ABS</span><span>1 un</span></li>
             </ul>
-            <p class="quem">Tiradas do stock pelo mecânico, às 11:22.</p>
+            <p class="quem">Tiradas do stock pelo gerente, às 11:22.</p>
           </div>
         </div>
       </li>
@@ -682,7 +683,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   <div class="wrap ppi-grelha">
     <div>
       <h2 class="titulo-2">Depois da entrega, o cliente continua a ver o carro dele.</h2>
-      <p class="lead" style="margin-top:14px">Cada carro tem uma página que o cliente abre com um QR ou um link, sem conta nem senha. Enquanto o carro está na oficina, vê em que passo vai. Depois, vê o que foi feito em cada visita, o que ficou por fazer e quando é o próximo serviço, e pode pedir uma marcação. A página não mostra preços.</p>
+      <p class="lead" style="margin-top:14px">Cada carro tem uma página que o cliente abre com um QR ou um link, sem conta nem senha. Enquanto o carro está na oficina, vê em que passo vai. Depois, vê o que foi feito em cada visita, o que ficou por fazer e quando é o próximo serviço, e pode pedir uma marcação. Depois de duas revisões, a página lembra-o de ver se já está na altura da seguinte, e a oficina recebe a lista dos clientes a lembrar, com a mensagem pronta para o WhatsApp ou o email. A página não mostra preços.</p>
       <p class="exemplo" data-exemplo="carro" hidden><a class="btn btn-linha" href="/c/exemplo" target="_blank" rel="noopener">Abrir a página de um carro de exemplo</a></p>
     </div>
     <div class="rel pag-carro" aria-hidden="true">
@@ -763,14 +764,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
   <div class="wrap pecas-grelha">
     <div>
       <h2 class="titulo-2">Cada peça sabe para onde foi.</h2>
-      <p class="lead" style="margin-top:14px">Entradas de mercadoria, saídas para os carros e contagem. Quem tira uma peça diz para que carro é. Se vendes online, o mesmo stock alimenta a tua loja.</p>
+      <p class="lead" style="margin-top:14px">Entradas de mercadoria, saídas para os carros e contagem. Quem tira uma peça diz para que carro é, e depois procuras pela peça ou pela matrícula para ver onde foi parar cada uma. Se vendes online, o mesmo stock alimenta a tua loja.</p>
     </div>
     <div class="frag" style="background:#fff;max-width:440px;justify-self:end;width:100%" aria-hidden="true">
       <div class="frag-cab">Movimentos de hoje</div>
       <ul class="mov">
-        <li><span class="sinal sai">−1</span><span>Sensor de ABS</span><span>11:22</span><small>Para o Hilux ABC 123 MC, pelo mecânico</small></li>
-        <li><span class="sinal sai">−4</span><span>Óleo 5W-30, litros</span><span>10:05</span><small>Para o Corolla ABD 456 MP, pelo mecânico</small></li>
-        <li><span class="sinal entra">+12</span><span>Filtro de óleo</span><span>09:40</span><small>Entrada de mercadoria, pelo gerente</small></li>
+        <li><span class="sinal sai">−1</span><span>Sensor de ABS</span><span>11:22</span><small>Para o Hilux ABC 123 MC, pelo gerente</small></li>
+        <li><span class="sinal sai">−4</span><span>Óleo 5W-30, litros</span><span>10:05</span><small>Para o Corolla ABD 456 MP, pelo gerente</small></li>
+        <li><span class="sinal entra">+12</span><span>Filtro de óleo</span><span>09:40</span><small>Entrada de mercadoria, pelo dono</small></li>
       </ul>
     </div>
   </div>
@@ -789,14 +790,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 <section class="sec planos" id="planos">
   <div class="wrap">
     <div class="sec-cab">
-      <h2 class="titulo-2">Três planos. Pessoas ilimitadas em todos.</h2>
-      <p class="lead">O preço é por oficina e inclui o suporte pelo WhatsApp. Quanto mais gente da equipa usar, melhor funciona.</p>
+      <h2 class="titulo-2">Três planos, pelo tamanho da tua oficina.</h2>
+      <p class="lead">O preço é por oficina e inclui o suporte pelo WhatsApp. Cada plano traz os seus utilizadores; se a equipa crescer, cada utilizador a mais custa 500 MT por mês.</p>
     </div>
     <div class="planos-grelha">
       <div class="plano">
         <h3 class="plano-nome">Oficina</h3>
         <p class="plano-para">O carro, da marcação à entrega.</p>
-        <div class="preco"><b>5 000 MT</b><span>por mês: cerca de 170 MT por dia</span></div>
+        <div class="preco"><b>5 000 MT</b><span>por mês: cerca de 170 MT por dia</span><span class="util">Até 5 utilizadores</span></div>
         <ul>
           <li>Marcações</li>
           <li>Entrada com fotografias e termos</li>
@@ -810,10 +811,12 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
         <span class="etiqueta">O que recomendamos</span>
         <h3 class="plano-nome">Controlo</h3>
         <p class="plano-para">Mais as peças e o dinheiro.</p>
-        <div class="preco"><b>8 000 MT</b><span>por mês: cerca de 270 MT por dia</span></div>
+        <div class="preco"><b>8 000 MT</b><span>por mês: cerca de 270 MT por dia</span><span class="util">Até 10 utilizadores</span></div>
         <ul>
           <li class="mais">Tudo do plano Oficina, e ainda:</li>
-          <li>Stock de peças</li>
+          <li>Stock de peças, e para onde foi cada uma</li>
+          <li>Página do cliente de cada carro, com QR</li>
+          <li>Revisões a chegar: lembrar o cliente a um toque</li>
           <li>Lançamentos e contas do mês</li>
           <li>IVA e extractos bancários</li>
         </ul>
@@ -822,7 +825,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
       <div class="plano">
         <h3 class="plano-nome">Completo</h3>
         <p class="plano-para">A oficina toda na app.</p>
-        <div class="preco"><b>12 500 MT</b><span>por mês: cerca de 420 MT por dia</span></div>
+        <div class="preco"><b>12 500 MT</b><span>por mês: cerca de 420 MT por dia</span><span class="util">Até 20 utilizadores</span></div>
         <ul>
           <li class="mais">Tudo do plano Controlo, e ainda:</li>
           <li>Salários e comissões</li>
@@ -875,10 +878,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
       <details><summary>Preciso de computador?</summary><p>Não. O OficinaHub trabalha no telemóvel de cada pessoa da equipa. Também abre no computador, para quem preferir.</p></details>
       <details><summary>E quando não há rede?</summary><p>A entrada do carro fica guardada no telemóvel e segue sozinha quando a rede voltar.</p></details>
       <details><summary>Substitui o meu programa de facturação?</summary><p>Não. O OficinaHub organiza o trabalho, as peças e as contas da oficina. A factura continua a sair do teu programa de facturação.</p></details>
-      <details><summary>Quantas pessoas podem usar?</summary><p>As que quiseres. O preço é por oficina e cada pessoa entra com o perfil dela.</p></details>
-      <details><summary>O que está incluído no preço?</summary><p>A app para a equipa toda, o alojamento dos dados e das fotografias, as actualizações e o suporte pelo WhatsApp nos dias úteis. O arranque paga-se à parte, uma só vez.</p></details>
+      <details><summary>Quantas pessoas podem usar?</summary><p>O plano Oficina traz 5 utilizadores, o Controlo 10 e o Completo 20. Cada pessoa entra com a sua senha e o seu perfil, e é por isso que fica escrito quem fez o quê. Se precisares de mais, cada utilizador a mais custa 500 MT por mês.</p></details>
+      <details><summary>O que está incluído no preço?</summary><p>A app para os utilizadores do teu plano, o alojamento dos dados e das fotografias, as actualizações e o suporte pelo WhatsApp nos dias úteis. O arranque paga-se à parte, uma só vez.</p></details>
       <details><summary>Quanto tempo demora a arrancar?</summary><p>Uma manhã na tua oficina. Nesse mesmo dia a equipa regista o primeiro carro.</p></details>
-      <details><summary>Tenho mais de um espaço. Como fica?</summary><p>O OficinaHub separa os carros por espaço e o dono vê todos. Diz-nos na conversa como tens os espaços organizados e acertamos o preço.</p></details>
+      <details><summary>Tenho mais de um espaço. Como fica?</summary><p>Cada espaço fica como uma oficina separada no OficinaHub, com a sua equipa, os seus carros e as suas contas. O segundo espaço paga metade do plano. Diz-nos na conversa como tens os espaços organizados.</p></details>
       <details><summary>Quem está por trás do OficinaHub?</summary><p>A Fuel Injection Technology, uma oficina de Matola Rio. Fizemos o OficinaHub para a nossa própria oficina e trabalhamos com ele todos os dias.</p></details>
       <details><summary>A Fuel Injection vê os dados da minha oficina?</summary><p>Não. Cada oficina tem os dados separados das outras, e quem trabalha na oficina da Fuel Injection não os consegue abrir. A equipa do OficinaHub só lhes toca para te dar suporte, quando o pedes, e isso fica escrito no contrato.</p></details>
     </div>
@@ -933,8 +936,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
     <nav aria-label="Rodapé">
       <a href="/?app=1">Entrar</a>
       <a href="#contacto">Contacto</a>
-      <a href="#" data-por-fazer>Termos de serviço</a>
-      <a href="#" data-por-fazer>Privacidade</a>
     </nav>
     <p>Gestão de oficinas, pela Fuel Injection Technology. Matola Rio, Moçambique.</p>
     <p class="rodape-contactos"><a href="https://wa.me/258843030504" data-wa>WhatsApp 84 30 30 504</a><a href="mailto:heike.pinto@fuelinjectiontech.com">heike.pinto@fuelinjectiontech.com</a></p>
